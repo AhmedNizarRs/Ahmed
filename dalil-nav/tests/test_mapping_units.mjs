@@ -153,3 +153,42 @@ test('find me: recent GPS fixes are averaged by accuracy; a start off the corrid
   const g = corridorsGrid(), s = nearestFree(g, 40, 13);   // between the y = 6 and y = 20 corridors
   assert.ok(s && Math.abs(s.x - 40) < 0.3 && (Math.abs(s.y - 7) < 0.3 || Math.abs(s.y - 19) < 0.3));
 });
+
+// The route line never touches a wall (routeline.js, router.js), founder 29 Nov 2026.
+import { drawnWalls, routeRuns, routeHalfWidth, wallDistance, LINE } from '../app/routeline.js';
+const readMap = f => JSON.parse(fs.readFileSync(new URL('../data/' + f, import.meta.url), 'utf8'));
+import fs from 'node:fs';
+test('route line: lines drawn across openings are not drawn as walls, so no drawn route line crosses a drawn wall', () => {
+  const seg = (p, q, r, s) => { const d = (q[0] - p[0]) * (s[1] - r[1]) - (q[1] - p[1]) * (s[0] - r[0]); if (!d) return false; const t = ((r[0] - p[0]) * (s[1] - r[1]) - (r[1] - p[1]) * (s[0] - r[0])) / d, u = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / d; return t > 0 && t < 1 && u > 0 && u < 1; };
+  for (const f of ['dalil-map_hospital-building-1000_ground.json', 'test-uos-fine-arts/dalil-map_uos-fine-arts-and-design-test_ground-floor.json']) {
+    const m = readMap(f), R = new Router(m), W = drawnWalls(m), P = m.points.slice(0, 10);
+    let crossings = 0, routes = 0;
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+      const r = R.route('walk', P[i], P[j]); if (!r) continue; routes++;
+      // what is drawn: every run with room for a line (the last few cm into a place behind a wall line has none)
+      for (const run of routeRuns(W, r.path)) { if (!routeHalfWidth(run.room, 60, { wallHalfM: 0.11 })) continue;
+        for (let k = 1; k < run.path.length; k++) for (const w of W) for (let n = 1; n < w.length; n++) if (seg(run.path[k - 1], run.path[k], w[n - 1], w[n])) crossings++; }
+    }
+    assert.ok(routes > 10, f); assert.equal(crossings, 0, `${f}: no drawn route line crosses a drawn wall`);
+    assert.ok(W.length > m.plan.walls.length * 0.5, 'real walls are kept');
+  }
+});
+test('route line: routes keep to the middle where there is room; the drawn width never reaches a wall', () => {
+  const m = readMap('test-uos-b3/dalil-map_uos-central-labs-b3-test_ground-floor.json'), R = new Router(m), W = drawnWalls(m), P = m.points;
+  const mins = [];
+  for (let j = 1; j < P.length; j += 2) {
+    const r = R.route('walk', P[0], P[j]); if (!r) continue;
+    let tot = 0; for (let k = 1; k < r.path.length; k++) tot += Math.hypot(r.path[k][0] - r.path[k - 1][0], r.path[k][1] - r.path[k - 1][1]);
+    let mn = 9, s0 = 0;
+    for (let k = 1; k < r.path.length; k++) { const [ax, ay] = r.path[k - 1], [bx, by] = r.path[k], L = Math.hypot(bx - ax, by - ay); for (let t = 0; t <= L; t += 0.1) if (s0 + t > 1 && s0 + t < tot - 1) mn = Math.min(mn, wallDistance(W, ax + (bx - ax) * t / L, ay + (by - ay) * t / L)); s0 += L; }
+    mins.push(mn);
+    // every run: half width + the wall's half + the gap fits in the room, at every zoom
+    for (const run of routeRuns(W, r.path)) for (const ppm of [2, 5, 10, 20, 60]) {
+      const h = routeHalfWidth(run.room, ppm, { wallHalfM: 0.11 });
+      if (h) assert.ok(h + 0.11 + LINE.gapPx / ppm <= run.room + 1e-9, 'line + gap fits inside the room');
+      for (const [x, y] of run.path) assert.ok(wallDistance(W, x, y) >= run.room - 1e-6, 'a run never has less room than it says');
+    }
+  }
+  mins.sort((a, b) => a - b);
+  assert.ok(mins[Math.floor(mins.length / 2)] >= 0.4, `median closest approach ${mins[Math.floor(mins.length / 2)].toFixed(2)} m (was 0.28 m before)`);
+});

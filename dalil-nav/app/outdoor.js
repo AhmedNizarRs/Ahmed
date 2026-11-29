@@ -4,6 +4,7 @@
 // tried in order with automatic failover, ending on a plain map that works offline.
 // Building outline: Overture Maps (ODbL) when the map file carries it, otherwise the plan's own outline.
 import { providerOrder, loadStyle, plainStyle, PLAIN } from './providers.js';
+import { drawnWalls, routeRuns, routeHalfWidth } from './routeline.js';
 
 // Plan metres -> [lng, lat] using the map's `geo` (origin = plan 0,0; bearing = plan +y, clockwise from north).
 export function geoTransform(geo) {
@@ -26,10 +27,30 @@ function hull(pts) {
   return lo.slice(0, -1).concat(up.slice(0, -1));
 }
 
+/* The route on the real map, cut into runs by the room around it (routeline.js). Each run carries its line width
+   at every half zoom level from 15 to 22, worked out like the floor map's (MapView.fitRoute) with this map's wall
+   width at that zoom, so the line never reaches a wall here either. */
+export const ROUTE_Z = Array.from({ length: 15 }, (_, i) => 15 + i / 2);
+const wallPxAt = z => z <= 18 ? 0.4 + (z - 15) * (0.7 / 3) : 1.1 + (z - 18) * (1.3 / 3);   // the 'walls' layer below
+export function routeGeoJSON(map, path) {
+  if (!map?.geo || !path || path.length < 2) return { type: 'FeatureCollection', features: [] };
+  const T = geoTransform(map.geo), lat = map.geo.origin[1], k = map.geo.scale || 1;
+  const ppmAt = z => 512 * 2 ** z / (40075016.686 * Math.cos(lat * Math.PI / 180)) * k;   // screen px per plan metre
+  return { type: 'FeatureCollection', features: routeRuns(drawnWalls(map), path).map(r => {
+    const props = { room: r.room };
+    ROUTE_Z.forEach((z, i) => {
+      const ppm = ppmAt(z), h = routeHalfWidth(r.room, ppm, { wallPx: wallPxAt(z) }), edge = Math.min(0.35 * h, Math.max(1.2 / ppm, 0.22 * h));
+      props['c' + i] = +(2 * h * ppm).toFixed(2); props['m' + i] = +(2 * (h - edge) * ppm).toFixed(2);
+    });
+    return { type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: r.path.map(([x, y]) => T(x, y)) } };
+  }) };
+}
+const widthBy = key => ['interpolate', ['exponential', 2], ['zoom'], ...ROUTE_Z.flatMap((z, i) => [z, ['get', key + i]])];
+
 // GeoJSON for one floor map: walls, building outline, entrances.
 export function floorGeoJSON(map) {
   const T = geoTransform(map.geo), walls = [], all = [];
-  for (const w of map.plan.walls) { if (w.length < 2) continue; const line = w.map(([x, y]) => T(x, y)); walls.push({ type: 'Feature', properties: { kind: 'wall' }, geometry: { type: 'LineString', coordinates: line } }); for (const c of line) all.push(c); }
+  for (const w of drawnWalls(map)) { if (w.length < 2) continue; const line = w.map(([x, y]) => T(x, y)); walls.push({ type: 'Feature', properties: { kind: 'wall' }, geometry: { type: 'LineString', coordinates: line } }); for (const c of line) all.push(c); }
   const corridors = (map.plan.corridors || []).filter(w => w.length > 1).map(w => ({ type: 'Feature', properties: { kind: 'corridor' }, geometry: { type: 'LineString', coordinates: w.map(([x, y]) => T(x, y)) } }));
   for (const f of corridors) for (const c of f.geometry.coordinates) all.push(c);
   let ring = map.building_context?.footprint;
@@ -99,8 +120,8 @@ export async function createOutdoorMap(el, { map, dark, lang, onStatus, onProvid
     m.addLayer({ id: 'corridors', type: 'line', source: 'corridors', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': sat ? '#FFFFFF' : '#C9D7F2', 'line-opacity': sat ? 0.55 : 0.9, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 15, 0.42, 22, 54] } });
     m.addLayer({ id: 'walls', type: 'line', source: 'walls', minzoom: 15, paint: { 'line-color': planInk, 'line-opacity': opacity, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, .4, 18, 1.1, 21, 2.4] } });
     m.addLayer({ id: 'doors', type: 'line', source: 'doors', minzoom: 17, paint: { 'line-color': accent, 'line-opacity': opacity * .8, 'line-width': ['interpolate', ['linear'], ['zoom'], 17, .5, 21, 1.6] } });
-    m.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0B0D10', 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 4, 20, 10] } });
-    m.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 2.5, 20, 6] } });
+    m.addLayer({ id: 'route-casing', type: 'line', source: 'route', minzoom: 15, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0B0D10', 'line-width': widthBy('c') } });
+    m.addLayer({ id: 'route-line', type: 'line', source: 'route', minzoom: 15, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': accent, 'line-width': widthBy('m') } });
     m.addLayer({ id: 'entr-ring', type: 'circle', source: 'entrances', paint: { 'circle-radius': 8, 'circle-color': '#15130A', 'circle-stroke-color': accent, 'circle-stroke-width': 4 } });
     if (m.getStyle().glyphs) m.addLayer({ id: 'entr-label', type: 'symbol', source: 'entrances', layout: { 'text-field': ['get', lang === 'ar' ? 'nameAr' : 'nameEn'], 'text-size': 12, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-font': ['Noto Sans Regular'], 'text-optional': true }, paint: { 'text-color': ink, 'text-halo-color': dark ? '#0F1114' : '#FFFFFF', 'text-halo-width': 1.5 } });
     m.addLayer({ id: 'me-acc', type: 'circle', source: 'me', filter: ['==', ['get', 'kind'], 'acc'], paint: { 'circle-color': '#8DB6FF', 'circle-opacity': .15, 'circle-radius': ['get', 'r'] } });
@@ -174,7 +195,8 @@ export async function createOutdoorMap(el, { map, dark, lang, onStatus, onProvid
     setFloor(next) { if (!next?.geo) return; gj = floorGeoJSON(next); ctl.geojson = gj; for (const k of ['walls', 'doors', 'corridors', 'outline', 'entrances']) m.getSource(k)?.setData(gj[k]); drawPlaces(); },
     setOpacity(v) { opacity = v; if (m.getLayer('walls')) m.setPaintProperty('walls', 'line-opacity', v); if (m.getLayer('doors')) m.setPaintProperty('doors', 'line-opacity', v * .8); },
     /** The planned route on this floor, as [lng, lat] points, or null. */
-    setRoute(coords) { routeData = { type: 'FeatureCollection', features: coords?.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }] : [] }; m.getSource('route')?.setData(routeData); },
+    /** The route: { map, path } in plan metres (drawn clear of the walls), or null. */
+    setRoute(r) { routeData = r ? routeGeoJSON(r.map, r.path) : { type: 'FeatureCollection', features: [] }; m.getSource('route')?.setData(routeData); },
     setMe(lng, lat, acc) {
       const mpp = 156543.03 * Math.cos(lat * Math.PI / 180) / 2 ** m.getZoom();
       meData = { type: 'FeatureCollection', features: [

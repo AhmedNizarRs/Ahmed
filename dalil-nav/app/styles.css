@@ -480,8 +480,15 @@ html.navigating .toast { bottom: auto; top: 44%; }
 /* ---------- Map renderer (mapview.js): the hologram ---------- */
 .map-view { direction: ltr; overflow: hidden; perspective: 900px; perspective-origin: 50% 35%; touch-action: none; user-select: none; background: var(--bg); }   /* a picture, not text: RTL must not move markers */
 .route-holo .map-view, #homeMap { touch-action: pan-y; }
-.map-tilt { position: absolute; inset: 0; transform-style: preserve-3d; will-change: transform; }
-.map-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform-style: preserve-3d; will-change: transform; }
+.map-tilt { position: absolute; inset: 0; }
+.map-view.anim .map-tilt { will-change: transform; }
+/* No standing will-change on the plan (it keeps a stretched picture of it); only while animating. */
+.map-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.map-view.anim .map-world { will-change: transform; }
+/* No preserve-3d either (29 Nov 2026): inside a 3D context the browser drew the plan at one size and stretched it
+   on zoom, so walls and the route went soft and their blurred edges ran into each other. Flattened into the tilted
+   plane it is drawn at the size it is shown. Markers already lie flat on the floor and come after the plan, so they
+   still sit on top. */
 .map-world > svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .map-view.anim .map-tilt, .map-view.anim .map-world { transition: transform .55s var(--ease); }
 html.reduce-motion .map-view .map-tilt, html.reduce-motion .map-view .map-world { transition: none !important; }
@@ -490,13 +497,11 @@ html.reduce-motion .map-view .map-tilt, html.reduce-motion .map-view .map-world 
 .plan-walls { fill: none; stroke: var(--wall); stroke-width: 1.5px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .plan-doors { fill: none; stroke: var(--door); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 .plan-closure { fill: none; stroke: var(--warn); stroke-width: 5px; stroke-dasharray: 5 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.route-glow { fill: none; stroke: var(--route-glow); stroke-width: 24px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.route-casing { fill: none; stroke: var(--route-casing); stroke-width: 12px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.route-main { fill: none; stroke: var(--route); stroke-width: 8px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.route-flow { fill: none; stroke: var(--on-brand); stroke-opacity: .7; stroke-width: 2.6px; stroke-linecap: round; stroke-dasharray: 1.5 13; vector-effect: non-scaling-stroke; animation: flow 1.1s linear infinite; }
-.route-done { fill: none; stroke: var(--route-done); stroke-width: 7px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+/* Route strokes are in metres, set per run by MapView.fitRoute so the line never reaches a wall (no glow: it would). */
+.route-casing { fill: none; stroke: var(--route-casing); stroke-linecap: round; stroke-linejoin: round; }
+.route-main { fill: none; stroke: var(--route); stroke-linecap: round; stroke-linejoin: round; }
+.route-done { fill: none; stroke: var(--route-done); stroke-linecap: round; stroke-linejoin: round; }
 @keyframes flow { to { stroke-dashoffset: -14.5; } }
-html.reduce-motion .route-flow { animation: none; }
 .mk { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
 .mk-inner { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); }
 .mk-point .mk-inner { display: flex; flex-direction: column; align-items: center; gap: 3px; }
@@ -638,11 +643,9 @@ html.contrast .home-map .hm-top, html.contrast .home-map .hm-right, html.contras
 :root, :root[data-theme="light"] { --route: #1A73E8; --route-casing: #FFFFFF; --route-glow: rgba(26, 115, 232, .22); --route-done: rgba(95, 99, 104, .45); --guide: #1A73E8; --guide-2: #0B57D0; }
 :root[data-theme="dark"] { --route: #4C8DF6; --route-casing: #0B1A33; --route-glow: rgba(76, 141, 246, .3); --route-done: rgba(255, 255, 255, .22); --guide: #1A73E8; --guide-2: #0B57D0; }
 :root.contrast { --route: #FFE600; --route-casing: #000; --guide: #000; --guide-2: #000; }
-.route-glow { stroke-width: 22px; stroke: rgba(26, 115, 232, .12); }
-.route-casing { stroke: #1557B0; stroke-width: 14px; }   /* a darker blue edge, like a maps app */
-.route-main { stroke-width: 10px; }
-.route-flow { display: none; }                          /* the dots are gone: arrows show the way */
-.route-done { stroke-width: 6px; stroke-dasharray: 1 8; }
+.route-casing { stroke: #1557B0; }   /* a darker blue edge, like a maps app */
+/* .route-done: walked part as dots; size and spacing are set in metres by MapView.fitRoute (a CSS width here would win
+   over it, and 6px inside the plan drawing is 6 m). */
 :root[data-theme="dark"] .route-casing { stroke: #0B3A82; }
 html.contrast .route-casing { stroke: #000; }
 /* direction arrows along the route */

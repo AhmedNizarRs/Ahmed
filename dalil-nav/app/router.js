@@ -21,7 +21,7 @@ const segDist = (px, py, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2
 // Easiest route, not just the shortest (founder, Nov 2026: "the easiest path, the closest path"): a cell close to a wall
 // costs a little more, so routes keep to the middle of corridors and open halls instead of squeezing past furniture,
 // door frames and room corners. It never adds more than a few metres; distances shown are still true metres.
-const EASE_M = 1.0, EASE_K = 0.5;
+const EASE_M = 1.0, EASE_K = 0.5, NEAR_M = 0.5, NEAR_K = 6, CLEAR_M = 0.5;
 function clearance(g) {
   const { W, H, occ } = g, d = new Float32Array(W * H), INF = 1e9;
   for (let k = 0; k < W * H; k++) d[k] = occ[k] ? 0 : INF;
@@ -83,7 +83,10 @@ export class Router {
     const f = { src, dist: null };
     if (src >= 0) {
       const { W, H, occ, clr } = g, dist = new Float32Array(W * H).fill(Infinity), len = new Float32Array(W * H).fill(Infinity), done = new Uint8Array(W * H), hp = new Heap();
-      const easeCells = EASE_M / g.cell, wgt = n => 1 + (clr[n] < easeCells ? EASE_K * (1 - clr[n] / easeCells) : 0);
+      // Plus a steep cost in the last NEAR_M before the walking grid's edge: where there is room, the route keeps clear of
+      // walls and corners (the drawn line never touches them); in a doorway every cell is near, so it takes the middle.
+      const easeCells = EASE_M / g.cell, nearCells = NEAR_M / g.cell;
+      const wgt = n => { const c = clr[n]; let w = 1 + (c < easeCells ? EASE_K * (1 - c / easeCells) : 0); if (c < nearCells) { const u = 1 - c / nearCells; w += NEAR_K * u * u; } return w; };
       dist[src] = 0; len[src] = 0; hp.push(0, src);
       while (hp.size) {
         const k = hp.pop(); if (done[k]) continue; done[k] = 1;
@@ -108,9 +111,10 @@ export class Router {
     return f.dist && t >= 0 && isFinite(f.dist[t]) ? f.len[t] * g.cell : null;
   }
 
-  los(g, ax, ay, bx, by) {
+  // Straight line from a to b on walkable cells, keeping at least `need` cells from the (inflated) walls.
+  los(g, ax, ay, bx, by, need = 0) {
     const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / (g.cell * 0.4));
-    for (let s = 1; s < n; s++) { const x = ax + (bx - ax) * s / n, y = ay + (by - ay) * s / n; const i = Math.floor((x - g.x0) / g.cell), j = Math.floor((y - g.y0) / g.cell); if (i < 0 || j < 0 || i >= g.W || j >= g.H || g.occ[j * g.W + i]) return false; }
+    for (let s = 1; s < n; s++) { const x = ax + (bx - ax) * s / n, y = ay + (by - ay) * s / n; const i = Math.floor((x - g.x0) / g.cell), j = Math.floor((y - g.y0) / g.cell); if (i < 0 || j < 0 || i >= g.W || j >= g.H) return false; const k = j * g.W + i; if (g.occ[k] || (need && g.clr[k] < need)) return false; }
     return true;
   }
 
@@ -140,8 +144,17 @@ export class Router {
     const { W } = g;
     const pts = cells.map(c => [g.x0 + (c % W + 0.5) * g.cell, g.y0 + (((c / W) | 0) + 0.5) * g.cell]);
     pts[0] = [A.x, A.y]; if (pts.length > 1) pts[pts.length - 1] = [B.x, B.y]; else pts.push([B.x, B.y]);
+    // String-pulling that keeps off the walls (founder, 29 Nov 2026: the line "should never touch the walls of the floor
+    // plan, not even on the drawing"). A shortcut is allowed only if it stays CLEAR_M from the walking grid's edge
+    // (about 0.75 m from a wall's face when walking), or, in a narrow place, no closer than the grid path itself.
+    // Without this the pulled line cut every corner at the clearance edge: 90 % of test routes came within 0.5 m.
+    const T = CLEAR_M / g.cell, clr = cells.map(c => g.clr[c]);
     const path = [pts[0]]; let a = 0;
-    while (a < pts.length - 1) { let b = a + 1; while (b + 1 < pts.length && this.los(g, pts[a][0], pts[a][1], pts[b + 1][0], pts[b + 1][1])) b++; path.push(pts[b]); a = b; }
+    while (a < pts.length - 1) {
+      let b = a + 1, lo = Math.min(clr[a], clr[b]);
+      while (b + 1 < pts.length) { const lo2 = Math.min(lo, clr[b + 1]); if (!this.los(g, pts[a][0], pts[a][1], pts[b + 1][0], pts[b + 1][1], Math.min(T, lo2) - 0.5)) break; lo = lo2; b++; }
+      path.push(pts[b]); a = b;
+    }
     const ins = instructions(path, A, B, mode, points, this.map.nav.speed);
     const r2 = v => Math.round(v * 100) / 100;
     return { distance_m: r2(ins.distance), seconds: Math.round(ins.seconds), path: path.map(q => [r2(q[0]), r2(q[1])]), steps: ins.steps };

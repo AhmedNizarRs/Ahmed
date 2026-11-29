@@ -9,7 +9,7 @@
 // directions move with the person, so every walk here is simulated through the phone's sensors
 // (DeviceOrientation/DeviceMotion), including floor changes by stairs and by lift. The camera is Chromium's
 // fake camera (and a generated video of a DALIL sign's QR code); map providers are stubbed to test failover.
-import { plainStep } from '../app/router.js';
+import { plainStep, Router } from '../app/router.js';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -22,6 +22,8 @@ import { chromium, devices } from 'playwright';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SAMPLE = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/dalil-map_sample-hospital_ground.json'), 'utf8'));
+// The sample map has a walking grid, so the app plans its routes (keeping off the walls) instead of using the stored ones.
+const PLANNED = (m, k) => { const [a, b] = k.split('>'), P = id => SAMPLE.points.find(p => p.id === id); return new Router(SAMPLE).route(m, P(a), P(b)) || undefined; };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 const SENSORS = ['accelerometer', 'gyroscope', 'magnetometer'];
 const KENNEDY = '#b=kennedy-library-cal-poly-test&f=level-1&at-P001';
@@ -116,7 +118,7 @@ test('sample hospital: search "prayer", start, and the directions move with you 
   assert.equal(await page.textContent('#fromName'), 'Main Entrance');
   await pick(page, 'prayer', 'ground|P007');
   assert.equal(await page.textContent('#destName'), 'Prayer Room');
-  const r = SAMPLE.routes.walk['P001>P007'];
+  const r = PLANNED('walk', 'P001>P007');
   assert.equal(await page.textContent('#statDist'), String(Math.round(r.distance_m)));
   await page.click('#btnStart');
   await page.waitForSelector('#nav:not([hidden])');
@@ -235,7 +237,7 @@ test('motion off: the app says so (never "tap Next"), offers Allow motion, signs
 
 test('walking past a DALIL sign on the route needs no tap; scanning one confirms the position', async () => {
   const { ctx, page, errors } = await open('#at-P001&to-P008', { permissions: SENSORS });
-  const r = SAMPLE.routes.walk['P001>P008'], node = plainStep(r.steps.find(s => s.node));
+  const r = PLANNED('walk', 'P001>P008'), node = plainStep(r.steps.find(s => s.node));
   await page.click('#btnStart');
   await wakeSensors(page);
   await walk(page, { seconds: 60 });
@@ -315,13 +317,13 @@ test('Avoid stairs to Clinic 2 shows "no step-free route"', async () => {
   assert.ok(await page.isChecked('#optStepFree'));
   assert.match(await page.textContent('#routeMsg'), /no step-free route/i);
   assert.ok(await page.isDisabled('#btnStart'));
-  assert.equal(SAMPLE.routes.chair['P001>P010'], undefined);
+  assert.equal(PLANNED('chair', 'P001>P010'), undefined);
   await page.click('#optStepFree');
   assert.ok(await page.isEnabled('#btnStart'));
   await page.click('#optStepFree');
   await page.click('#pgRoute [data-back]');
   await pick(page, 'pharmacy', 'ground|P008');
-  assert.equal(await page.textContent('#statDist'), String(Math.round(SAMPLE.routes.chair['P001>P008'].distance_m)));
+  assert.equal(await page.textContent('#statDist'), String(Math.round(PLANNED('chair', 'P001>P008').distance_m)));
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -350,7 +352,7 @@ test('home tiles pick the nearest place of a kind by route distance; the hologra
   assert.deepEqual(names.slice(0, 3), ['Restrooms', 'Elevator', 'Prayer room']);
   assert.ok(await page.$('#homeMap .you-dot'), 'your beacon on the hologram');
   await page.click('.tile[data-cat="toilet"]');
-  const best = ['P005', 'P006'].sort((a, b) => SAMPLE.routes.walk[`P001>${a}`].distance_m - SAMPLE.routes.walk[`P001>${b}`].distance_m)[0];
+  const best = ['P005', 'P006'].sort((a, b) => PLANNED('walk', `P001>${a}`).distance_m - PLANNED('walk', `P001>${b}`).distance_m)[0];
   assert.equal(await page.evaluate(() => window.DALIL_APP.state.toKey), `ground|${best}`);
   await pageIs(page, 'route');
   await ctx.close();
@@ -373,7 +375,7 @@ test('Arabic UI is fully RTL and the Arabic steps read correctly', async () => {
   await page.click('#results button[data-pick="ground|P007"]');
   assert.equal(await page.textContent('#destName'), 'المصلى');
   await page.click('#btnStart');
-  const r = SAMPLE.routes.walk['P001>P007'];
+  const r = PLANNED('walk', 'P001>P007');
   assert.deepEqual(await steps(page), r.steps.map(s => plainStep(s).ar));
   assert.equal(await page.$eval('#navStepText', e => getComputedStyle(e).direction), 'rtl');
   assert.equal(await page.textContent('#navStepText'), plainStep(r.steps[1]).ar.split('، ثم')[0]);
@@ -1364,5 +1366,57 @@ test('works offline after the first visit (service worker)', async () => {
   await page.reload();
   await page.evaluate(() => window.DALIL_APP.ready);
   assert.equal(await page.textContent('#fromName'), 'Main Entrance');
+  await ctx.close();
+});
+
+// The route line never touches a wall, not even on the drawing (founder, 29 Nov 2026). Each view is rendered three
+// ways (walls only, route only, neither); a route pixel with a wall pixel next to it is a touch.
+test('the route line never touches a wall of the floor plan: route preview at two zooms and the navigation view, two buildings', async () => {
+  const { ctx, page, errors } = await open('', { reducedMotion: 'reduce' });
+  await page.route('https://**', r => r.fulfill({ status: 503 }));
+  const dec = await ctx.newPage(); await dec.setContent('<canvas id=c></canvas>');
+  const HIDE = { walls: '.route-layer, .plan-doors, .plan-corr, .plan-closure, .mk', route: '.plan-walls, .plan-doors, .plan-corr, .plan-closure, .mk', none: '.route-layer, .plan-walls, .plan-doors, .plan-corr, .plan-closure, .mk' };
+  const touching = async (sel, band = null) => {
+    const shots = {};
+    for (const k of Object.keys(HIDE)) {
+      const h = await page.addStyleTag({ content: `${HIDE[k]} { visibility: hidden !important; } * { animation: none !important; transition: none !important; }` });
+      await page.waitForTimeout(80); shots[k] = (await page.locator(sel).screenshot()).toString('base64'); await h.evaluate(e => e.remove());
+    }
+    return dec.evaluate(async ([s, band]) => {
+      const load = b => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + b; });
+      const [A, B, N] = await Promise.all([load(s.walls), load(s.route), load(s.none)]), w = A.width, h = A.height, c = document.getElementById('c'); c.width = w; c.height = h; const x = c.getContext('2d');
+      const px = i => { x.clearRect(0, 0, w, h); x.drawImage(i, 0, 0); return x.getImageData(0, 0, w, h).data; };
+      const a = px(A), b = px(B), n = px(N), on = (P, k) => Math.abs(P[4 * k] - n[4 * k]) + Math.abs(P[4 * k + 1] - n[4 * k + 1]) + Math.abs(P[4 * k + 2] - n[4 * k + 2]) > 30;
+      let t = 0, r = 0, ex = null;
+      const j0 = band ? Math.max(1, Math.round(band[0] * h)) : 1, j1 = band ? Math.min(h - 1, Math.round(band[1] * h)) : h - 1;
+      for (let j = j0; j < j1; j++) for (let i = 1; i < w - 1; i++) { const k = j * w + i; if (!on(b, k)) continue; r++; let hit = false; for (let dj = -1; dj <= 1 && !hit; dj++) for (let di = -1; di <= 1 && !hit; di++) hit = on(a, k + dj * w + di); if (hit) { t++; ex ||= [i, j]; } }
+      return { touch: t, route: r, ex };
+    }, [shots, band]);
+  };
+  for (const [b, f, from, to] of [['uos-central-labs-b3-test', 'ground-floor', 'P001', 'P024'], ['sample-hospital', 'ground', 'P001', 'P007']]) {
+    await page.goto(base + `#b=${b}&f=${f}`); await page.evaluate(() => window.DALIL_APP.ready); await page.waitForTimeout(200);
+    await page.goto(base + `#b=${b}&f=${f}&at-${from}&to-${encodeURIComponent(f + '|' + to)}`); await pageIs(page, 'route'); await page.waitForTimeout(500);
+    for (const z of [1, 4]) {
+      await page.evaluate(z => { const v = window.DALIL_APP.views().routeMap; if (z > 1) { const p = v.runs[Math.floor(v.runs.length / 2)].els[0].getPointAtLength(0); v.setCam({ k: v.cam.k * z, x: p.x * 10, y: p.y * 10 }); } }, z);
+      await page.waitForTimeout(150);
+      const r = await touching('#routeMap');
+      assert.ok(r.route > 1500, `${b} ×${z}: the line is drawn (${r.route} px)`);
+      assert.equal(r.touch, 0, `${b} route preview ×${z}: no route pixel next to a wall pixel`);
+    }
+    await page.click('#btnStart'); await pageIs(page, 'nav');
+    await page.waitForSelector('#btnPreview:visible', { timeout: 5000 }).then(() => page.click('#btnPreview')).catch(() => {});
+    await page.waitForTimeout(1800);
+    assert.ok(await page.isHidden('#motionCard'), 'the preview walk is on');
+    await page.evaluate(() => { window.DALIL_APP.nav.sim = false; });   // hold the preview still (the three pictures must match)
+    await page.waitForTimeout(300);
+    // Measured between the floating panels: they are frosted glass, which blurs whatever is under them together.
+    const band = await page.evaluate(() => { const m = document.querySelector('#navMap').getBoundingClientRect(), top = document.querySelector('.hud-top').getBoundingClientRect().bottom, bot = document.querySelector('.hud-bottom').getBoundingClientRect().top; return [(top - m.top) / m.height, (bot - m.top) / m.height]; });
+    assert.ok(await page.isHidden('#motionCard'));
+    const r = await touching('#navMap', band);
+    assert.ok(r.route > 1500, `${b} directions: the line is drawn (${r.route} px)`); if (r.touch && process.env.DALIL_SHOTS) fs.writeFileSync(path.join(process.env.DALIL_SHOTS, `nav-touch-${b}.png`), await page.locator('#navMap').screenshot());
+    assert.equal(r.touch, 0, `${b} directions view: no route pixel next to a wall pixel (first at ${r.ex})`);
+    await page.click('#btnEndNav').catch(() => {}); await page.waitForTimeout(300);
+  }
+  assert.deepEqual(errors, []);
   await ctx.close();
 });

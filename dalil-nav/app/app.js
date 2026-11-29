@@ -15,6 +15,7 @@ import { fitGeo, planBox as geoBox, planToWorld, carryGeo, moveRing } from './ge
 import { openPlacer, closePlacer, placerState } from './placeui.js';
 import { openSketch, closeSketch, sketchState, keptSketches } from './sketchui.js';
 import { FindMe, meanFix, nearestFree } from './findme.js';
+import { routerFor, LINE } from './routeline.js';
 
 /* =========================================================================
    Settings, storage and the building's config (every read/write guarded: private mode may throw)
@@ -92,9 +93,10 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* =========================================================================
    Routing (stored routes for v1 files, otherwise on the phone from map.nav)
    ========================================================================= */
-const routers = new WeakMap();
-const routerOf = map => { if (!map?.nav) return null; let r = routers.get(map); if (!r) routers.set(map, r = new Router(map)); return r; };
-const hasStored = (map, m) => { map.__stored ??= {}; return map.__stored[m] ??= !!(map.routes?.[m] && Object.keys(map.routes[m]).length); };
+const routerOf = routerFor;   // one router per map, shared with the map views (routeline.js)
+// Stored routes only for files without a walking grid (old v1 exports): routes planned here keep off the walls, so the
+// line never touches one (29 Nov 2026); the Mapper's stored ones cut corners at the clearance edge.
+const hasStored = (map, m) => { map.__stored ??= {}; return map.__stored[m] ??= !map.nav && !!(map.routes?.[m] && Object.keys(map.routes[m]).length); };
 const memo = new Map();
 function routeFor(map, A, B, m = mode(), opts = {}) {
   if (!map || !A || !B || A === B || (A.id === B.id && !A.virtual)) return null;
@@ -849,7 +851,7 @@ function renderRouteMap(route, dest) {
   routeMap.hidePoints([m === state.map ? state.fromId : null, dest.m === m ? dest.p.id : null, route?.via?.pa?.id]);
   $('#routeMap').setAttribute('aria-label', t('routeMap', pname(dest.p)));
   const pts = leg && leg.route.distance_m > 0 ? leg.route.path : [[dest.p.x - 15, dest.p.y - 15], [dest.p.x + 15, dest.p.y + 15]];
-  requestAnimationFrame(() => routeMap.fit({ pts, padTop: 70, padBot: 60, padL: 50, padR: 50, maxK: 3, tilt: 36 }, false));
+  requestAnimationFrame(() => routeMap.fit({ pts, padTop: 70, padBot: 60, padL: 50, padR: 50, maxK: 3, tilt: 36, minPpm: LINE.fitPpm }, false));
 }
 
 /* ---------- Saved ---------- */
@@ -1823,7 +1825,7 @@ function outRoute(map) {
   if (!state.toKey || !map?.geo) return null;
   const plan = planTo(state.toKey); if (!plan) return null;
   const leg = planSteps(plan).legs.find(l => l.map === (outFloor || map)); if (!leg) return null;
-  const T = geoTransform(leg.map.geo); return leg.route.path.map(([x, y]) => T(x, y));
+  return { map: leg.map, path: leg.route.path };
 }
 function providerLine(p, failed = []) {
   if (!p || p.kind === 'plain') return settings.mapProvider === 'plain' ? t('outProvider', t('provider_plain')) : t('outNoStreet');
