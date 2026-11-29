@@ -1,6 +1,6 @@
 # Low Tide
 
-A one-file app for moments of overstimulation. You press Start and it runs one fixed sequence of six steps (get somewhere quieter, easy breaths, squeeze and release, say what this is, slow breaths, eyes closed), deciding every count and pace for you.
+A one-file app for moments of overstimulation. You press Start and it runs one fixed sequence of five steps (get somewhere quieter, easy breaths, squeeze and release, slow breaths, eyes closed), deciding every count and pace for you.
 
 - `low-tide.html` is the whole app. It has no dependencies and stores nothing outside the browser.
 - It is written as a page fragment (title, style, markup, script) because it is published as a Claude artifact, which adds the `<html>`, `<head>` and viewport tags at publish time. To host it anywhere else, wrap it in a normal HTML document with a `width=device-width` viewport meta tag.

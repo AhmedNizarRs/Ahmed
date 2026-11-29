@@ -1,6 +1,5 @@
 <title>Low Tide</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=optional">
 <style>
 /* Layout: one quiet column of text over a full-bleed water level. The water is the only thing that moves. */
 :root {
@@ -11,13 +10,15 @@
   --water-edge: #2f484c;
   --surface: #172325;
   --line: #2a3d40;
+  --line-strong: #566d70;
   --fg: #cdd6d4;
   --fg-soft: #9aaaa7;
   --accent: #8fb3ac;
   --accent-ink: #0e1618;
   --blackout: #020303;
-  --blackout-ink: #5d6b69;
-  --font: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --blackout-ink: #707e7c;
+  /* The phone's own typeface: nothing to download before the first screen appears. */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --step--1: 0.9375rem;
   --step-0: 1.125rem;
   --step-1: 1.375rem;
@@ -35,6 +36,7 @@
     --water-edge: #8fa4a0;
     --surface: #dbe1dd;
     --line: #a9b7b3;
+    --line-strong: #647975;
     --fg: #1c2729;
     --fg-soft: #384746;
     --accent: #2f5650;
@@ -50,6 +52,7 @@
   --water-edge: #8fa4a0;
   --surface: #dbe1dd;
   --line: #a9b7b3;
+  --line-strong: #647975;
   --fg: #1c2729;
   --fg-soft: #384746;
   --accent: #2f5650;
@@ -65,14 +68,16 @@
   --water-edge: #1a2a2d;
   --surface: #0c1315;
   --line: #1a2729;
+  --line-strong: #506365;
   --fg: #8e9a98;
-  --fg-soft: #788583;
-  --accent: #5f7f7a;
+  --fg-soft: #7c8987;
+  --accent: #6d8f8a;
   --accent-ink: #070b0c;
   color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
   background: var(--bg);
@@ -113,12 +118,13 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 }
 .top { display: flex; align-items: center; min-height: 3rem; }
 .mark { color: var(--fg-soft); font-size: var(--step--1); letter-spacing: 0.08em; text-transform: uppercase; }
-.app[data-view="run"] .top { visibility: hidden; }
+.app[data-view="run"] .top { display: none; }
 
 main { flex: 1; display: flex; flex-direction: column; }
 .view { flex: 1; display: flex; flex-direction: column; gap: 1.25rem; padding-top: 1rem; }
 .view.enter { animation: settle 0.6s ease both; }
 @keyframes settle { from { opacity: 0; } to { opacity: 1; } }
+@keyframes leave { from { opacity: 1; } to { opacity: 0; } }
 .soft { color: var(--fg-soft); }
 .small { font-size: var(--step--1); }
 .measure { max-width: 30rem; }
@@ -132,7 +138,7 @@ button, input, textarea { font: inherit; color: inherit; }
   width: 100%; min-height: 4rem;
   padding: 0.75rem 1.25rem;
   background: var(--surface); color: var(--fg);
-  border: 1px solid var(--line); border-radius: var(--radius);
+  border: 1px solid var(--line-strong); border-radius: var(--radius);
   text-align: left; cursor: pointer;
   transition: background-color 0.3s ease, border-color 0.3s ease, opacity 0.3s ease;
 }
@@ -150,24 +156,32 @@ button, input, textarea { font: inherit; color: inherit; }
 .quiet {
   min-height: 3rem; padding: 0.5rem 1rem;
   background: transparent; color: var(--fg-soft);
-  border: 1px solid var(--line); border-radius: 1.5rem; cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: 1.5rem; cursor: pointer;
   font-size: var(--step--1);
   transition: background-color 0.3s ease, color 0.3s ease;
 }
+.quiet.strong { color: var(--fg); border-color: var(--accent); }
 .bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0.75rem; }
 .unseen { visibility: hidden; }
 
 /* The guided run */
-.where { display: flex; flex-direction: column; align-items: center; gap: 0.625rem; }
+.where { display: flex; flex-direction: column; align-items: center; gap: 0.625rem; padding-top: 1rem; }
 .where p { color: var(--fg-soft); font-size: var(--step--1); letter-spacing: 0.08em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
 .dots { display: flex; justify-content: center; gap: 0.625rem; }
 .dots i { width: 0.5rem; height: 0.5rem; border-radius: 50%; border: 1px solid var(--fg-soft); transition: background-color 1.5s ease; }
 .dots i.on { background: var(--fg-soft); }
-.stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 0.75rem; min-height: 15rem; }
+.stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 0.75rem; min-height: 12rem; }
 .cue { font-size: var(--step-cue); line-height: 1.12; transition: opacity 0.28s ease; text-wrap: balance; }
 .cue-sub { color: var(--fg-soft); min-height: 3em; max-width: 22rem; transition: opacity 0.28s ease; text-wrap: balance; }
 .count { font-size: var(--step-1); min-height: 1.5em; font-variant-numeric: tabular-nums; }
 .fade { opacity: 0; }
+.meter { display: none; width: 9rem; height: 0.5rem; border-radius: 0.25rem; border: 1px solid var(--line-strong); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--fg-soft); transform-origin: left center; transform: scaleX(0); }
+.still .meter { display: block; }
+/* One slot under the stage: it holds either the "I'm ready" button or the safety line, never both. */
+.slot { display: grid; min-height: 6.5rem; align-items: center; }
+.slot > * { grid-area: 1 / 1; }
+.slot p { text-align: center; color: var(--fg-soft); font-size: var(--step--1); transition: opacity 0.28s ease; text-wrap: balance; }
 
 /* Options and writing */
 .opts { display: grid; gap: 0.75rem; }
@@ -176,35 +190,37 @@ button, input, textarea { font: inherit; color: inherit; }
 .opt span {
   display: flex; flex-direction: column; justify-content: center; gap: 0.125rem;
   min-height: 4rem; padding: 0.75rem 1.25rem;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius);
   transition: background-color 0.3s ease, border-color 0.3s ease;
 }
 .opt small { color: var(--fg-soft); font-size: var(--step--1); }
 .opt input:checked + span { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.opt input:checked + span::after { content: "Chosen"; color: var(--accent); font-size: var(--step--1); }
+.opt input:checked + span::after { content: "Chosen"; color: var(--fg); font-size: var(--step--1); }
 .opt input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 0.75rem; font-weight: 700; }
 label.field { display: flex; flex-direction: column; gap: 0.5rem; font-weight: 700; }
 textarea, input[type="text"] {
   width: 100%; padding: 0.875rem 1rem;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius);
   font-weight: 400; line-height: 1.5;
 }
 textarea { min-height: 8rem; resize: vertical; }
-textarea::placeholder, input::placeholder { color: var(--fg-soft); opacity: 0.8; }
+textarea::placeholder, input::placeholder { color: var(--fg-soft); opacity: 1; }
 input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
-.held { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.held { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 1rem 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Eyes closed */
 .blackout {
   position: fixed; inset: 0; z-index: 20;
-  display: flex; align-items: flex-end; justify-content: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1.25rem;
   padding: 2rem max(20px, env(safe-area-inset-right, 0px)) calc(2.5rem + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
   background: var(--blackout); color: var(--blackout-ink);
-  border: 0; width: 100%; text-align: center; cursor: pointer;
+  text-align: center;
   animation: settle 1.5s ease both;
 }
+.blackout.leaving { animation: leave 1.6s ease both; pointer-events: none; }
+.blackout .quiet { color: var(--blackout-ink); border-color: var(--blackout-ink); }
 
 /* Why page */
 .why { gap: 0; }
@@ -214,8 +230,7 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
 .why .strength { font-size: var(--step--1); letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
-  .view.enter, .blackout { animation-duration: 0.01s; }
-  .water { transition: opacity 0.4s linear; }
+  .view.enter { animation-duration: 0.01s; }
 }
 </style>
 
@@ -233,7 +248,7 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
       </div>
       <button class="btn btn-primary" id="startBtn" type="button">
         Start
-        <small>6 steps. About 5 minutes.</small>
+        <small>5 steps. About 5 minutes.</small>
       </button>
       <div class="spacer"></div>
       <button class="quiet" type="button" data-go="options" style="align-self:flex-start">Options</button>
@@ -242,18 +257,26 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
     <!-- The guided run -->
     <section class="view" id="v-run" hidden>
       <div class="where">
-        <p id="stepLabel">Step 1 of 6</p>
+        <p id="stepLabel">Step 1 of 5</p>
         <div class="dots" id="dots" aria-hidden="true"></div>
       </div>
-      <div class="stage">
-        <p class="cue" id="cue" data-focus tabindex="-1" aria-live="polite"></p>
+      <div class="stage" id="stage" aria-live="polite" aria-atomic="true">
+        <p class="cue" id="cue" data-focus tabindex="-1"></p>
         <p class="cue-sub" id="cueSub"></p>
         <p class="count" id="count"></p>
+        <div class="meter" aria-hidden="true"><i id="meterFill"></i></div>
       </div>
-      <button class="btn btn-primary btn-center unseen" id="readyBtn" type="button">I'm ready</button>
-      <div class="bar">
+      <div class="slot">
+        <p id="runNote"></p>
+        <button class="btn btn-primary btn-center unseen" id="readyBtn" type="button">I'm ready</button>
+      </div>
+      <div class="bar" id="runBar">
         <button class="quiet" id="skipBtn" type="button">Skip this step</button>
-        <button class="quiet" id="stopBtn" type="button">Stop</button>
+        <button class="quiet" id="pauseBtn" type="button">Pause</button>
+      </div>
+      <div class="bar" id="pauseBar" hidden>
+        <button class="quiet strong" id="resumeBtn" type="button">Continue</button>
+        <button class="quiet" id="endBtn" type="button">End here</button>
       </div>
     </section>
 
@@ -262,7 +285,7 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
       <div class="stack measure">
         <h2 data-focus tabindex="-1">That was every step.</h2>
         <p>Sit here as long as you like.</p>
-        <p class="soft">If it is still loud, go again, or move away from whatever is loudest. Something cold held against your face can also help. Skip that if you have a heart condition.</p>
+        <p class="soft">If it is still too much, go again, or move away from whatever is hardest to bear. Something cold held against your face may also help. Skip that if you have a heart condition.</p>
       </div>
       <button class="btn btn-center" id="againBtn" type="button">Go again</button>
       <div class="spacer"></div>
@@ -278,18 +301,19 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
         <div class="opts">
           <label class="opt"><input type="radio" name="sound-mode" id="snd-off" value="off" checked><span>Silent</span></label>
           <label class="opt"><input type="radio" name="sound-mode" id="snd-waves" value="waves"><span>Waves<small>Rise and fall with each breath</small></span></label>
-          <label class="opt"><input type="radio" name="sound-mode" id="snd-steady" value="steady"><span>Steady<small>Soft, even noise to cover sudden sounds</small></span></label>
+          <label class="opt"><input type="radio" name="sound-mode" id="snd-steady" value="steady"><span>Steady<small>Soft, even noise that does not change</small></span></label>
         </div>
       </fieldset>
       <label class="field" for="snd-vol">Volume
         <input type="range" id="snd-vol" min="0.05" max="0.6" step="0.01" value="0.25">
       </label>
+      <p class="soft small">The sound you choose plays on this screen so you can set the volume. On an iPhone it needs the ringer switch on.</p>
       <p class="soft small" id="soundMsg" hidden>Sound is not available in this browser.</p>
       <fieldset>
         <legend>Screen</legend>
         <div class="opts">
           <label class="opt"><input type="radio" name="dim" id="dim-off" value="off" checked><span>Normal</span></label>
-          <label class="opt"><input type="radio" name="dim" id="dim-on" value="on"><span>Dimmer<small>Darker, with less contrast</small></span></label>
+          <label class="opt"><input type="radio" name="dim" id="dim-on" value="on"><span>Dimmer<small>Darker, for a dark room</small></span></label>
         </div>
       </fieldset>
       <div class="stack">
@@ -328,16 +352,16 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
     <section class="view why" id="v-why" hidden>
       <div class="lead measure">
         <h2 data-focus tabindex="-1">Why it's built this way</h2>
-        <p>Each choice is tied to research where there is some, and marked with how strong that research is. Where a choice is only a reasonable guess, it says so.</p>
+        <p>Each choice is tied to research where there is some, and marked with how strong that research is. Where the evidence is mixed, or a choice is only a reasonable guess, it says so.</p>
         <p class="soft">This is a calming tool, not treatment. If overload happens often, or comes with panic, pain or shutting down, tell a doctor or therapist.</p>
         <button class="quiet" type="button" data-go="options" style="align-self:flex-start">Back</button>
       </div>
 
       <article class="measure">
         <h3>It decides, you follow</h3>
-        <p>One button starts one fixed sequence. The app sets the order, the pace and the number of breaths. The only things you can do during it are continue, skip or stop.</p>
-        <p class="src">Acute stress weakens the prefrontal functions used to hold options in mind and choose between them (Arnsten, 2009, Nature Reviews Neuroscience), and stress measurably changes decision-making (<a href="https://pubmed.ncbi.nlm.nih.gov/22342781/" target="_blank" rel="noopener">Starcke &amp; Brand, 2012</a>). Choice time also grows with the number of options (Hick, 1952).</p>
-        <p class="strength">Evidence: strong</p>
+        <p>One button starts one fixed sequence. The app sets the order, the pace and the number of breaths. During it you can only continue, skip a step or pause.</p>
+        <p class="src">Acute stress weakens the prefrontal functions used to hold options in mind and choose between them (Arnsten, 2009, Nature Reviews Neuroscience), and stress measurably changes decision-making (<a href="https://pubmed.ncbi.nlm.nih.gov/22342781/" target="_blank" rel="noopener">Starcke &amp; Brand, 2012</a>). In simple reaction tasks, choice time grows with the number of options (Hick, 1952).</p>
+        <p class="strength">Evidence: strong that stress impairs choosing. That removing choices calms you is my inference.</p>
       </article>
 
       <article class="measure">
@@ -348,10 +372,24 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
       </article>
 
       <article class="measure">
-        <h3>Steps 2 and 5: slow breathing with a longer out-breath</h3>
+        <h3>Steps 2 and 4: slow breathing</h3>
         <p>Six breaths at in for 3, out for 5, then twelve at in for 4, out for 6, which is six breaths a minute.</p>
-        <p class="src">Across 223 studies, slow breathing raised heart-rate variability, a marker of the body's calming system, during and right after a session (<a href="https://pubmed.ncbi.nlm.nih.gov/35623448/" target="_blank" rel="noopener">Laborde et al., 2022</a>). Across 12 trials with 785 adults, breathwork lowered self-reported stress by a small-to-medium amount, g = −0.35 (<a href="https://pubmed.ncbi.nlm.nih.gov/36624160/" target="_blank" rel="noopener">Fincham et al., 2023</a>). A longer out-breath than in-breath gave more relaxation in a small lab study (<a href="https://pubmed.ncbi.nlm.nih.gov/25156003/" target="_blank" rel="noopener">Van Diest et al., 2014</a>), and five minutes a day of out-breath-focused breathing improved mood more than mindfulness meditation in a month-long trial (<a href="https://pubmed.ncbi.nlm.nih.gov/36630953/" target="_blank" rel="noopener">Balban et al., 2023</a>).</p>
+        <p class="src">Across 223 studies, slow breathing raised heart-rate variability, a marker of the body's calming system, during and right after a session (<a href="https://pubmed.ncbi.nlm.nih.gov/35623448/" target="_blank" rel="noopener">Laborde et al., 2022</a>). Across 12 trials with 785 adults, breathwork lowered self-reported stress by a small-to-medium amount, g = −0.35, though the authors urge caution about study quality (<a href="https://pubmed.ncbi.nlm.nih.gov/36624160/" target="_blank" rel="noopener">Fincham et al., 2023</a>).</p>
         <p class="strength">Evidence: strong for the body, moderate for how you feel</p>
+      </article>
+
+      <article class="measure">
+        <h3>The longer out-breath</h3>
+        <p>Each out-breath is longer than the in-breath.</p>
+        <p class="src">One lab study found this gave more relaxation (<a href="https://pubmed.ncbi.nlm.nih.gov/25156003/" target="_blank" rel="noopener">Van Diest et al., 2014</a>). A later study and its replication found it made no difference to heart-rate variability (<a href="https://link.springer.com/article/10.1007/s10484-024-09637-2" target="_blank" rel="noopener">Meehan &amp; Shaffer, 2024</a>). It is kept because it costs nothing.</p>
+        <p class="strength">Evidence: mixed</p>
+      </article>
+
+      <article class="measure">
+        <h3>"Normal-sized breaths" stays on screen</h3>
+        <p>A line under the breathing reminds you not to breathe deeper, and to breathe as usual if you feel dizzy.</p>
+        <p class="src">People new to breathing at six a minute tend to over-breathe, which lowers carbon dioxide and can cause dizziness (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6586331/" target="_blank" rel="noopener">Szulczewski, 2019</a>).</p>
+        <p class="strength">Evidence: moderate</p>
       </article>
 
       <article class="measure">
@@ -363,35 +401,28 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
       <article class="measure">
         <h3>Step 3: squeeze, then let go</h3>
         <p>Four muscle groups. Squeeze for six seconds, let go for twelve.</p>
-        <p class="src">A systematic review found progressive muscle relaxation reduces stress and anxiety in adults, with effect sizes that vary widely between studies (<a href="https://pubmed.ncbi.nlm.nih.gov/38322293/" target="_blank" rel="noopener">Muhammad Khir et al., 2024</a>).</p>
-        <p class="strength">Evidence: moderate</p>
+        <p class="src">A systematic review found progressive muscle relaxation reduces stress and anxiety in adults, with effect sizes that vary widely between studies (<a href="https://pubmed.ncbi.nlm.nih.gov/38322293/" target="_blank" rel="noopener">Muhammad Khir et al., 2024</a>). The sessions studied ran 5 to 28 minutes. This step lasts just over a minute, so expect less from it.</p>
+        <p class="strength">Evidence: moderate for full sessions, limited for one this short</p>
       </article>
 
       <article class="measure">
-        <h3>Step 4: say what this is</h3>
-        <p>The app hands you one sentence to say: "I feel overwhelmed." You do not have to find the words.</p>
-        <p class="src">Putting a feeling into words lowers distress, bodily arousal and amygdala activity, even when you are not trying to calm down. Being handed the label may make it easier (<a href="https://journals.sagepub.com/doi/full/10.1177/1754073917742706" target="_blank" rel="noopener">Torre &amp; Lieberman, 2018</a>).</p>
-        <p class="strength">Evidence: moderate. Lab studies, modest effects.</p>
-      </article>
-
-      <article class="measure">
-        <h3>Step 6: eyes closed</h3>
-        <p>The screen goes dark for five breaths you take on your own, then comes back by itself.</p>
-        <p class="src">In resting adults, skin conductance, a measure of arousal, was lower with eyes closed than with eyes open (<a href="https://pubmed.ncbi.nlm.nih.gov/17911042/" target="_blank" rel="noopener">Barry et al., 2007</a>).</p>
+        <h3>Step 5: eyes closed</h3>
+        <p>The screen goes dark for five breaths you take on your own, then fades back by itself. If your phone locks during it, the steps finish when you unlock.</p>
+        <p class="src">In a study of 28 resting students, skin conductance, a measure of arousal, was lower with eyes closed than with eyes open (<a href="https://pubmed.ncbi.nlm.nih.gov/17911042/" target="_blank" rel="noopener">Barry et al., 2007</a>).</p>
         <p class="strength">Evidence: moderate</p>
       </article>
 
       <article class="measure">
         <h3>Counts you can see</h3>
-        <p>"Step 2 of 6" and "Breath 4 of 12" are always on screen, so you know what is happening and how much is left.</p>
+        <p>"Step 2 of 5" and "Breath 4 of 12" are always on screen, so you know what is happening and how much is left.</p>
         <p class="src">Stressors do the most harm when they are unpredictable and outside your control (<a href="https://pubmed.ncbi.nlm.nih.gov/5043170/" target="_blank" rel="noopener">Glass &amp; Singer, 1972</a>).</p>
         <p class="strength">My inference from that work. Not tested here.</p>
       </article>
 
       <article class="measure">
-        <h3>Dim, grey-leaning, blue-green. No red.</h3>
-        <p>The palette is dark and low in saturation, with a cool hue. The Stop button is not red.</p>
-        <p class="src">In a lab study, 62 people viewed 30 colours. Brighter and more saturated colours raised both rated arousal and skin-conductance responses, and arousal rose from blue through green to red (<a href="https://pubmed.ncbi.nlm.nih.gov/28612080/" target="_blank" rel="noopener">Wilms &amp; Oberfeld, 2018</a>).</p>
+        <h3>Muted, grey-leaning blue-green. No red.</h3>
+        <p>Colours are low in saturation with a cool hue, in a dark version or a soft light one to match your phone. Nothing is red, including Pause.</p>
+        <p class="src">In a lab study, 62 people viewed 30 colours. More saturated colours raised rated arousal and skin-conductance responses, and arousal rose from blue through green to red. Brightness mattered mainly for saturated colours, so low saturation is the lever used here (<a href="https://pubmed.ncbi.nlm.nih.gov/28612080/" target="_blank" rel="noopener">Wilms &amp; Oberfeld, 2018</a>). Dark text on a light ground is easier to read, especially when small (<a href="https://doi.org/10.1080/00140139.2013.790485" target="_blank" rel="noopener">Piepenbrock et al., 2013</a>), which is why the text is large and the Dimmer screen is optional.</p>
         <p class="strength">Evidence: moderate. One careful lab study, not a test of apps.</p>
       </article>
 
@@ -404,9 +435,9 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
 
       <article class="measure">
         <h3>Slow motion, and nothing pops</h3>
-        <p>Words fade in and out. The water is the only thing that moves, and it moves on a smooth curve. If your device asks for reduced motion, the water changes shade instead of moving.</p>
-        <p class="src">Things that appear abruptly capture attention whether you want them to or not (Yantis &amp; Jonides, 1984).</p>
-        <p class="strength">Evidence: strong for attention capture. That avoiding it helps you settle is my inference.</p>
+        <p>Words fade in and out. The water is the only thing that moves, and it moves on a smooth curve. If your device asks for reduced motion, the water stays still and a small bar shows the breath instead.</p>
+        <p class="src">Things that appear abruptly tend to capture attention (Yantis &amp; Jonides, 1984), though how strongly depends on what you are already attending to.</p>
+        <p class="strength">Evidence: moderate for attention capture. That avoiding it helps you settle is my inference.</p>
       </article>
 
       <article class="measure">
@@ -417,28 +448,28 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
 
       <article class="measure">
         <h3>Silent unless you set it otherwise</h3>
-        <p>Sound is off by default. In Options you can add waves or steady noise, with a capped volume and a slow fade in.</p>
-        <p class="src">Steady noise gives a small benefit on attention tasks for people with ADHD, g = 0.25, and a small cost for people without it, g = −0.21 (<a href="https://pubmed.ncbi.nlm.nih.gov/38428577/" target="_blank" rel="noopener">Nigg et al., 2024</a>). Natural sounds, water especially, lowered stress and annoyance across studies (<a href="https://pubmed.ncbi.nlm.nih.gov/33753555/" target="_blank" rel="noopener">Buxton et al., 2021</a>); the waves here are synthesised, so that finding may not carry over fully.</p>
-        <p class="strength">Evidence: moderate, and it differs from person to person</p>
+        <p>Sound is off by default. In Options you can add waves or soft noise, with a capped volume and a slow fade in.</p>
+        <p class="src">Natural sounds lowered stress and annoyance across studies. Water sounds had the largest effect on mood and health, birdsong on stress (<a href="https://pubmed.ncbi.nlm.nih.gov/33753555/" target="_blank" rel="noopener">Buxton et al., 2021</a>). The waves here are synthesised, so that may not carry over. For steady noise the pooled evidence is about attention tasks, not calm: a small benefit for people with ADHD, g = 0.25, and a small cost for people without it, g = −0.21 (<a href="https://pubmed.ncbi.nlm.nih.gov/38428577/" target="_blank" rel="noopener">Nigg et al., 2024</a>).</p>
+        <p class="strength">Evidence: limited for this use, and it differs from person to person</p>
       </article>
 
       <article class="measure">
         <h3>Something cold on your face</h3>
         <p>Suggested on the last screen, for when the steps were not enough.</p>
-        <p class="src">In a lab stress test, a cold stimulus on the face lowered heart rate and the cortisol response (<a href="https://pubmed.ncbi.nlm.nih.gov/36357459/" target="_blank" rel="noopener">Richer et al., 2022</a>). Skip it if you have a heart condition.</p>
-        <p class="strength">Evidence: limited. One lab study.</p>
+        <p class="src">In a lab study of 25 people, a cold mask on the face before each stress task led to a lower cortisol response and a different heart-rate pattern in recovery. Mood was no different, and using cold afterwards, as suggested here, was not tested (<a href="https://pubmed.ncbi.nlm.nih.gov/36357459/" target="_blank" rel="noopener">Richer et al., 2022</a>). Skip it if you have a heart condition.</p>
+        <p class="strength">Evidence: limited. One small lab study, and the timing is my extrapolation.</p>
       </article>
 
       <article class="measure">
         <h3>Big type, big buttons, few words</h3>
-        <p>Text is large, instructions are a few words each, and every button is at least a thumb wide.</p>
-        <p class="src">Larger targets are faster and easier to hit (Fitts, 1954), and working memory is what stress takes first (Arnsten, 2009). The typeface, Atkinson Hyperlegible, was designed so letters are hard to confuse; independent testing of it is still thin.</p>
-        <p class="strength">Evidence: strong for target size, limited for the typeface</p>
+        <p>Text is large, instructions are a few words each, and every button is at least a thumb wide. The app uses your phone's own typeface, so nothing has to download before Start appears.</p>
+        <p class="src">Larger targets are faster and easier to hit (Fitts, 1954), and working memory is what stress takes first (Arnsten, 2009).</p>
+        <p class="strength">Evidence: strong for target size</p>
       </article>
 
       <article class="measure">
         <h3>No streaks, scores or notifications</h3>
-        <p>Nothing asks you to come back, nothing grades you, and Stop always works at once.</p>
+        <p>Nothing asks you to come back, nothing grades you, and Pause always works at once.</p>
         <p class="src">Having control over a stressor reduces the harm it does (<a href="https://pubmed.ncbi.nlm.nih.gov/5043170/" target="_blank" rel="noopener">Glass &amp; Singer, 1972</a>).</p>
         <p class="strength">My inference from that work. Not tested here.</p>
       </article>
@@ -446,13 +477,20 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
       <article class="measure">
         <h3>Write it down for later</h3>
         <p>Kept out of the steps, because writing takes effort. It is in Options for when the overload is things to do.</p>
-        <p class="src">Unfinished goals keep intruding on your thoughts until you make a specific plan for them (<a href="https://pubmed.ncbi.nlm.nih.gov/21688924/" target="_blank" rel="noopener">Masicampo &amp; Baumeister, 2011</a>). In a sleep-lab study of 57 adults, five minutes writing a specific to-do list led to falling asleep faster (<a href="https://pubmed.ncbi.nlm.nih.gov/29058942/" target="_blank" rel="noopener">Scullin et al., 2018</a>). The plan frees attention. In the first study it did not lower anxiety by itself.</p>
+        <p class="src">Unfinished goals keep intruding on your thoughts until you make a specific plan for them (<a href="https://pubmed.ncbi.nlm.nih.gov/21688924/" target="_blank" rel="noopener">Masicampo &amp; Baumeister, 2011</a>). In a sleep-lab study of 57 adults, five minutes writing a specific to-do list led to falling asleep faster (<a href="https://pubmed.ncbi.nlm.nih.gov/29058942/" target="_blank" rel="noopener">Scullin et al., 2018</a>). The plan frees attention. In the first paper's later studies it did not lower anxiety by itself.</p>
         <p class="strength">Evidence: moderate</p>
       </article>
 
       <article class="measure">
-        <h3>Left out on purpose</h3>
-        <p>The 5-4-3-2-1 grounding exercise is not here. I found no controlled trials of it, and it asks you to notice more sights and sounds when the problem is too many of them.</p>
+        <h3>Left out: naming the feeling</h3>
+        <p>An earlier version had you say "I feel overwhelmed." It was removed after review.</p>
+        <p class="src">Putting feelings into words lowers distress in lab studies (<a href="https://journals.sagepub.com/doi/full/10.1177/1754073917742706" target="_blank" rel="noopener">Torre &amp; Lieberman, 2018</a>). In other experiments, naming an emotion first made it harder to calm down afterwards (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9383041/" target="_blank" rel="noopener">Nook et al., 2021</a>). Nobody has tested handing everyone the same label.</p>
+        <p class="strength">Mixed evidence</p>
+      </article>
+
+      <article class="measure">
+        <h3>Left out: 5-4-3-2-1 grounding</h3>
+        <p>I found no controlled trials of it, only an uncontrolled before-and-after study. It also asks you to notice more sights and sounds when the problem is too many of them.</p>
         <p class="strength">Missing evidence</p>
       </article>
 
@@ -463,7 +501,10 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
   </main>
 </div>
 
-<button class="blackout" id="blackout" type="button" hidden>Eyes closed. Five slow breaths. The screen comes back by itself.</button>
+<div class="blackout" id="blackout" hidden>
+  <p>Eyes closed. Five slow breaths. The screen comes back by itself.</p>
+  <button class="quiet" id="wakeBtn" type="button">Come back now</button>
+</div>
 
 <script>
 (() => {
@@ -489,19 +530,21 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
     note: store.get('note', null)
   };
   const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  const applyStill = () => document.documentElement.classList.toggle('still', !!reduceMotion.matches);
+  applyStill();
+  if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', applyStill);
 
   /* ---------- the water ---------- */
   const REST = 0.16, LOW = 0.2, HIGH = 0.6;
   const Tide = (() => {
-    const el = $('#water');
+    const el = $('#water'), meter = $('#meterFill');
     let level = REST, target = REST, raf = null, driven = false;
     function paint() {
       if (reduceMotion.matches) {
-        el.style.transform = 'translateY(60%)';
-        el.style.opacity = (0.5 + 0.5 * Math.max(0, Math.min(1, (level - REST) / (HIGH - REST)))).toFixed(3);
+        el.style.transform = 'translateY(84%)';
+        meter.style.transform = 'scaleX(' + Math.max(0, Math.min(1, (level - LOW) / (HIGH - LOW))).toFixed(3) + ')';
       } else {
         el.style.transform = 'translateY(' + ((1 - level) * 100).toFixed(2) + '%)';
-        el.style.opacity = '';
       }
     }
     function glide() {
@@ -548,10 +591,12 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
           else d[i] = raw[i];
         }
         const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-        lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 0.3;
-        swell = ctx.createGain(); swell.gain.value = 0.3;
+        /* a high-pass keeps the energy where phone speakers can play it */
+        const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 180; hp.Q.value = 0.5;
+        lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.3;
+        swell = ctx.createGain(); swell.gain.value = 0.25;
         master = ctx.createGain(); master.gain.value = 0;
-        src.connect(lp); lp.connect(swell); swell.connect(master); master.connect(ctx.destination);
+        src.connect(hp); hp.connect(lp); lp.connect(swell); swell.connect(master); master.connect(ctx.destination);
         src.start();
         return true;
       } catch (e) { ctx = null; return false; }
@@ -564,8 +609,8 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
     }
     function phase(kind, seconds) {
       if (!ctx || mode !== 'waves') return;
-      if (kind === 'out') { ramp(swell.gain, 0.16, seconds); ramp(lp.frequency, 240, seconds); }
-      else { ramp(swell.gain, 1, seconds); ramp(lp.frequency, 1050, seconds); }
+      if (kind === 'out') { ramp(swell.gain, 0.2, seconds); ramp(lp.frequency, 500, seconds); }
+      else { ramp(swell.gain, 1, seconds); ramp(lp.frequency, 1800, seconds); }
     }
     function freeRun() {
       clearInterval(timer); timer = null;
@@ -586,7 +631,7 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
       }
       if (ctx.state !== 'running') ctx.resume();
       ramp(master.gain, vol, 2.5);
-      if (m === 'steady') { clearInterval(timer); timer = null; ramp(swell.gain, 0.7, 2); ramp(lp.frequency, 420, 2); }
+      if (m === 'steady') { clearInterval(timer); timer = null; ramp(swell.gain, 0.6, 2); ramp(lp.frequency, 1000, 2); }
       else freeRun();
       return true;
     }
@@ -595,7 +640,7 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
       get mode() { return mode; },
       set, phase,
       sync(on) { if (synced === on) return; synced = on; if (on) { clearInterval(timer); timer = null; } else freeRun(); },
-      volume(v) { vol = v; if (ctx && mode !== 'off') master.gain.setTargetAtTime(v, ctx.currentTime, 0.15); }
+      volume(v) { vol = v; if (ctx && mode !== 'off') ramp(master.gain, v, 0.2); }
     };
   })();
 
@@ -610,7 +655,7 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
   const Runner = (() => {
     let raf = null, last = 0, tick = null;
     function frame(t) {
-      const dt = Math.min(0.1, Math.max(0, (t - last) / 1000)) * (window.__lowTideSpeed || 1); last = t;
+      const dt = Math.min(0.1, Math.max(0, (t - last) / 1000)); last = t;
       if (tick) { tick(dt); raf = requestAnimationFrame(frame); }
     }
     return {
@@ -621,7 +666,7 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
 
   /* ---------- views ---------- */
   const app = $('#app');
-  let running = false;
+  const SOUND_VIEWS = ['run', 'done', 'options'];
   function show(id) {
     $$('.view').forEach(v => { v.hidden = v.id !== 'v-' + id; });
     app.dataset.view = id;
@@ -630,8 +675,8 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
     window.scrollTo(0, 0);
     const f = v.querySelector('[data-focus]');
     if (f) f.focus({ preventScroll: true });
-    if (id === 'home' && Sound.mode !== 'off') Sound.set('off');
-    if (id === 'options') renderOptions();
+    if (!SOUND_VIEWS.includes(id) && Sound.mode !== 'off') Sound.set('off');
+    if (id === 'options') { renderOptions(); if (state.sound !== 'off' && Sound.mode === 'off') Sound.set(state.sound); }
     if (id === 'setdown') renderNote();
     if (id !== 'run') Tide.rest(REST);
   }
@@ -642,105 +687,142 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
 
   /* ---------- the sequence: every decision is made here, not by the user ---------- */
   const INTRO = 5, TENSE = 6, RELEASE = 12;
+  const BREATH_NOTE = 'Normal-sized breaths, not deeper. If you feel dizzy, breathe as usual.';
   const SEQUENCE = [
     { type: 'wait', cue: 'Go somewhere quieter.', sub: "Lower the lights if you can. If you can't move, stay where you are.", button: "I'm ready" },
-    { type: 'breath', cue: 'Six easy breaths', sub: 'In as the water rises. Out as it falls.', count: 6, inS: 3, outS: 5 },
-    { type: 'tense', cue: 'Squeeze, then let go', sub: 'Squeeze as the water rises. Stop short of pain.', moves: [
+    { type: 'breath', cue: 'Six easy breaths', count: 6, inS: 3, outS: 5 },
+    { type: 'tense', cue: 'Squeeze, then let go', sub: 'Squeeze when it says. Stop short of pain.', moves: [
       ['Make two fists.', 'Let your hands open.'],
       ['Shoulders up to your ears.', 'Let them drop.'],
       ['Scrunch your face.', 'Let it go soft.'],
       ['Push your feet into the floor.', 'Let your legs go heavy.']
     ] },
-    { type: 'say', cue: 'Say what this is', sub: 'Out loud, or in your head.', line: '“I feel overwhelmed.”', hold: 10 },
-    { type: 'breath', cue: 'Twelve slow breaths', sub: 'A little slower now. If you get dizzy, breathe normally.', count: 12, inS: 4, outS: 6 },
+    { type: 'breath', cue: 'Twelve slow breaths', lead: 'A little slower now.', count: 12, inS: 4, outS: 6 },
     { type: 'dark', cue: 'Close your eyes', sub: 'Take five slow breaths on your own. The screen goes dark, then comes back.', seconds: 50 }
   ];
   function buildBeats() {
+    const follow = reduceMotion.matches ? 'In as the bar fills. Out as it empties.' : 'In as the water rises. Out as it falls.';
     const beats = [];
     SEQUENCE.forEach((s, si) => {
       const step = si + 1;
       if (s.type === 'wait') { beats.push({ step, dur: Infinity, cue: s.cue, sub: s.sub, button: s.button, to: LOW }); return; }
-      beats.push({ step, dur: s.type === 'dark' ? INTRO + 2 : INTRO, cue: s.cue, sub: s.sub, to: LOW, sound: 'out' });
       if (s.type === 'breath') {
+        beats.push({ step, dur: INTRO, cue: s.cue, sub: (s.lead ? s.lead + ' ' : '') + follow, note: BREATH_NOTE, to: LOW, sound: 'out' });
         for (let n = 1; n <= s.count; n++) {
           const count = 'Breath ' + n + ' of ' + s.count;
-          beats.push({ step, dur: s.inS, cue: 'Breathe in', sub: n <= 2 ? 'through your nose' : '', count, from: LOW, to: HIGH, sound: 'in' });
-          beats.push({ step, dur: s.outS, cue: 'Breathe out', sub: n <= 2 ? 'slow and long' : '', count, from: HIGH, to: LOW, sound: 'out' });
+          beats.push({ step, dur: s.inS, cue: 'Breathe in', sub: n <= 2 ? 'through your nose' : '', count, note: BREATH_NOTE, from: LOW, to: HIGH, sound: 'in' });
+          beats.push({ step, dur: s.outS, cue: 'Breathe out', sub: n <= 2 ? 'slow and long' : '', count, note: BREATH_NOTE, from: HIGH, to: LOW, sound: 'out' });
         }
       } else if (s.type === 'tense') {
+        beats.push({ step, dur: INTRO, cue: s.cue, sub: s.sub, to: LOW, sound: 'out' });
         s.moves.forEach((m, i) => {
           const count = (i + 1) + ' of ' + s.moves.length;
           beats.push({ step, dur: TENSE, move: 2, cue: m[0], sub: 'Squeeze and hold', count, to: HIGH, sound: 'in' });
           beats.push({ step, dur: RELEASE, cue: m[1], sub: 'Notice the difference', count, from: HIGH, to: LOW, sound: 'out' });
         });
-      } else if (s.type === 'say') {
-        beats.push({ step, dur: s.hold, cue: s.line, sub: 'Say it slowly.', to: LOW });
       } else if (s.type === 'dark') {
+        beats.push({ step, dur: INTRO + 2, cue: s.cue, sub: s.sub, to: LOW, sound: 'out' });
         beats.push({ step, dur: s.seconds, dark: true, cue: 'Eyes closed', sub: 'Five slow breaths.', to: LOW });
       }
     });
     return beats;
   }
 
-  const cueEl = $('#cue'), subEl = $('#cueSub'), countEl = $('#count'), stepLabel = $('#stepLabel');
-  const dotsEl = $('#dots'), readyBtn = $('#readyBtn'), blackout = $('#blackout');
+  const cueEl = $('#cue'), subEl = $('#cueSub'), countEl = $('#count'), noteEl = $('#runNote'), stepLabel = $('#stepLabel');
+  const dotsEl = $('#dots'), readyBtn = $('#readyBtn'), blackout = $('#blackout'), wakeBtn = $('#wakeBtn');
+  const runBar = $('#runBar'), pauseBar = $('#pauseBar');
   let cueToken = 0;
-  function setCue(text, sub, count, instant) {
+  function setCue(c, instant) {
     const k = ++cueToken;
-    if (instant) { cueEl.textContent = text; subEl.textContent = sub; countEl.textContent = count; cueEl.classList.remove('fade'); subEl.classList.remove('fade'); return; }
-    if (cueEl.textContent !== text) cueEl.classList.add('fade');
-    if (subEl.textContent !== sub) subEl.classList.add('fade');
-    setTimeout(() => {
-      if (k !== cueToken) return;
-      cueEl.textContent = text; subEl.textContent = sub; countEl.textContent = count;
-      cueEl.classList.remove('fade'); subEl.classList.remove('fade');
-    }, 280);
+    const apply = () => {
+      cueEl.textContent = c.cue; subEl.textContent = c.sub || ''; countEl.textContent = c.count || ''; noteEl.textContent = c.note || '';
+      [cueEl, subEl, noteEl].forEach(el => el.classList.remove('fade'));
+    };
+    if (instant) { apply(); return; }
+    if (cueEl.textContent !== c.cue) cueEl.classList.add('fade');
+    if (subEl.textContent !== (c.sub || '')) subEl.classList.add('fade');
+    if (noteEl.textContent !== (c.note || '')) noteEl.classList.add('fade');
+    setTimeout(() => { if (k === cueToken) apply(); }, 280);
+  }
+  let darkTimer = null;
+  function showDark() {
+    clearTimeout(darkTimer);
+    blackout.classList.remove('leaving');
+    blackout.hidden = false;
+    wakeBtn.focus({ preventScroll: true });
+  }
+  function hideDark() {
+    if (blackout.hidden || blackout.classList.contains('leaving')) return;
+    blackout.classList.add('leaving');
+    darkTimer = setTimeout(() => { blackout.hidden = true; blackout.classList.remove('leaving'); }, 1600);
   }
 
   let seq = null;
   function startSequence() {
     const beats = buildBeats();
-    let i = -1, t = 0, from = Tide.level, beat = null;
-    running = true;
+    let i = -1, t = 0, from = Tide.level, beat = null, paused = false;
     show('run');
     dotsEl.innerHTML = '';
     SEQUENCE.forEach(() => dotsEl.appendChild(document.createElement('i')));
+    runBar.hidden = false; pauseBar.hidden = true;
     lockScreen();
-    if (state.sound !== 'off' && Sound.set(state.sound)) Sound.sync(true);
+    if (state.sound !== 'off') Sound.set(state.sound);
 
+    function paint(instant) {
+      stepLabel.textContent = 'Step ' + beat.step + ' of ' + SEQUENCE.length;
+      $$('i', dotsEl).forEach((d, k) => d.classList.toggle('on', k < beat.step));
+      setCue(beat, instant);
+      readyBtn.classList.toggle('unseen', !beat.button);
+      if (beat.button) { readyBtn.textContent = beat.button; readyBtn.focus({ preventScroll: true }); }
+      if (beat.dark) showDark(); else hideDark();
+      const timed = isFinite(beat.dur) && !beat.dark;
+      Sound.sync(timed);
+      if (timed && beat.sound) Sound.phase(beat.sound, Math.min(beat.move || beat.dur, 12));
+    }
     function begin(n) {
       if (n >= beats.length) { finish(true); return; }
       const first = i === -1;
       i = n; beat = beats[i]; t = 0;
       from = beat.from == null ? Tide.level : beat.from;
-      stepLabel.textContent = 'Step ' + beat.step + ' of ' + SEQUENCE.length;
-      $$('i', dotsEl).forEach((d, k) => d.classList.toggle('on', k < beat.step));
-      setCue(beat.cue, beat.sub || '', beat.count || '', first);
-      readyBtn.classList.toggle('unseen', !beat.button);
-      if (beat.button) readyBtn.textContent = beat.button;
-      blackout.hidden = !beat.dark;
-      Sound.sync(!beat.dark);
-      if (beat.sound) Sound.phase(beat.sound, Math.min(beat.move || beat.dur, 12));
+      paint(first);
     }
     function finish(completed) {
-      Runner.stop(); running = false; seq = null;
-      blackout.hidden = true;
+      Runner.stop(); seq = null;
+      hideDark();
       Sound.sync(false);
       unlockScreen();
       show(completed ? 'done' : 'home');
     }
     seq = {
-      next() { begin(i + 1); },
+      next() { if (!paused) begin(i + 1); },
       skip() {
+        if (paused) return;
         let n = i + 1;
         while (n < beats.length && beats[n].step === beat.step) n++;
         begin(n);
       },
-      stop() { finish(false); }
+      pause() {
+        if (paused) return;
+        paused = true;
+        runBar.hidden = true; pauseBar.hidden = false;
+        readyBtn.classList.add('unseen');
+        Sound.sync(false);
+        setCue({ cue: 'Paused', sub: 'Nothing is lost. Continue when you are ready.' });
+        $('#resumeBtn').focus({ preventScroll: true });
+      },
+      resume() {
+        if (!paused) return;
+        paused = false;
+        pauseBar.hidden = true; runBar.hidden = false;
+        t = 0; from = Tide.level;
+        paint(false);
+      },
+      end() { finish(false); },
+      woke() { lockScreen(); if (beat && beat.dark && !paused) begin(i + 1); }
     };
     begin(0);
     Runner.start(dt => {
-      if (!beat) return;
+      if (!beat || paused) return;
       t += dt;
       const span = beat.move || (isFinite(beat.dur) ? beat.dur : 4);
       Tide.set(from + (beat.to - from) * ease(Math.min(1, t / span)));
@@ -750,10 +832,13 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
   $('#startBtn').addEventListener('click', startSequence);
   $('#againBtn').addEventListener('click', startSequence);
   readyBtn.addEventListener('click', () => { if (seq) seq.next(); });
-  blackout.addEventListener('click', () => { if (seq) seq.next(); });
+  wakeBtn.addEventListener('click', () => { if (seq) seq.next(); });
   $('#skipBtn').addEventListener('click', () => { if (seq) seq.skip(); });
-  $('#stopBtn').addEventListener('click', () => { if (seq) seq.stop(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && running) lockScreen(); });
+  $('#pauseBtn').addEventListener('click', () => { if (seq) seq.pause(); });
+  $('#resumeBtn').addEventListener('click', () => { if (seq) seq.resume(); });
+  $('#endBtn').addEventListener('click', () => { if (seq) seq.end(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && seq && !blackout.hidden) seq.next(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && seq) seq.woke(); });
 
   /* ---------- options ---------- */
   function applyDim() {
@@ -765,7 +850,6 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
     $('#soundMsg').hidden = Sound.available;
     $('#dim-on').checked = !!state.dim; $('#dim-off').checked = !state.dim;
     $('#setdownSub').textContent = state.note ? 'Something is held here from before.' : 'For when the overload is things to do.';
-    if (state.sound !== 'off' && Sound.mode === 'off') { /* preview starts only on a tap, never by itself */ }
   }
   $$('input[name="sound-mode"]').forEach(r => r.addEventListener('change', () => {
     if (!r.checked) return;
@@ -783,20 +867,25 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
   applyDim();
 
   /* ---------- write it down ---------- */
+  const clearBtn = $('#noteClear');
+  let clearArmed = false, clearTimer = null;
+  function disarmClear() { clearArmed = false; clearTimeout(clearTimer); clearBtn.textContent = 'Clear it'; }
   function renderNote() {
     const has = !!state.note;
     $('#setdownEdit').hidden = has; $('#setdownHeld').hidden = !has;
     if (has) $('#heldText').textContent = state.note.text + (state.note.next ? '\n\nNext: ' + state.note.next : '');
     $('#noteMsg').textContent = 'Stays in this browser only. Nobody else sees it.';
+    disarmClear();
   }
   $('#noteSave').addEventListener('click', () => {
     const text = $('#noteText').value.trim(), next = $('#noteNext').value.trim();
     if (!text && !next) { $('#noteMsg').textContent = 'Nothing written yet. A few words are enough.'; return; }
-    state.note = { text: text, next: next };
-    if (!store.set('note', state.note)) {
+    const note = { text: text, next: next };
+    if (!store.set('note', note)) {
       $('#noteMsg').textContent = "This browser won't save it. Copy it somewhere safe before you leave.";
       return;
     }
+    state.note = note;
     renderNote();
   });
   $('#noteEdit').addEventListener('click', () => {
@@ -805,7 +894,12 @@ input[type="range"] { width: 100%; height: 3rem; accent-color: var(--accent); }
     $('#setdownEdit').hidden = false; $('#setdownHeld').hidden = true;
     $('#noteText').focus();
   });
-  $('#noteClear').addEventListener('click', () => {
+  clearBtn.addEventListener('click', () => {
+    if (!clearArmed) {
+      clearArmed = true; clearBtn.textContent = 'Tap again to clear';
+      clearTimer = setTimeout(disarmClear, 4000);
+      return;
+    }
     state.note = null; store.set('note', null);
     $('#noteText').value = ''; $('#noteNext').value = '';
     renderNote();
