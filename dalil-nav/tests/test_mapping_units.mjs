@@ -119,3 +119,37 @@ test('a building drawn on the satellite photo becomes a DALIL map in the same pl
   assert.equal(maps[1].points.find(p => p.category === 'lift').link, m.points.find(p => p.category === 'lift').link);
   assert.deepEqual(maps.map(x => x.building.id), [sk.id, sk.id]);
 });
+
+// "Find me" (findme.js): the start worked out from GPS + your steps against the walkable corridors, not asked.
+import { FindMe, meanFix, nearestFree } from '../app/findme.js';
+function corridorsGrid() {
+  // 60 × 40 m floor, 0.2 m cells: corridors along y = 6, 20 and 30 (2 m wide), joined by one corridor at x = 30.
+  const cell = 0.2, W = 300, H = 200, occ = new Uint8Array(W * H).fill(1);
+  const open = (x0, y0, x1, y1) => { for (let j = Math.floor(y0 / cell); j < Math.ceil(y1 / cell); j++) for (let i = Math.floor(x0 / cell); i < Math.ceil(x1 / cell); i++) occ[j * W + i] = 0; };
+  for (const y of [6, 20, 30]) open(2, y - 1, 58, y + 1);
+  open(29, 5, 31, 31);
+  return { W, H, x0: 0, y0: 0, cell, occ };
+}
+const seeded = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+test('find me: GPS 14 m off covers three corridors; two turns of walking leave only the right one', () => {
+  const g = corridorsGrid(), rnd = seeded(7), fm = new FindMe(g, { beta: 0, stride: 0.68, rnd });
+  // You stand at (40, 20). GPS says (38, 9) ±16 m: the bottom and the middle corridor both fit.
+  assert.ok(fm.seed(38, 9, 16) > 500);
+  const before = fm.estimate(); assert.ok(before.spread > 4, 'not sure yet before walking');
+  let x = 40, y = 20; const walk = (theta, n) => { for (let k = 0; k < n; k++) { x += 0.72 * Math.cos(theta * Math.PI / 180); y += 0.72 * Math.sin(theta * Math.PI / 180); fm.step(90 - theta + 4 + (rnd() - 0.5) * 6); } };
+  walk(180, 14);   // west to the cross corridor (compass 4° out, steps 6 % longer than the setting)
+  walk(90, 14);    // north to the top corridor
+  walk(0, 11);     // east
+  const e = fm.sure();
+  assert.ok(e, `sure where you are (spread ${fm.estimate().spread.toFixed(1)} m)`);
+  assert.ok(Math.hypot(e.x - x, e.y - y) < 2.5, `found within 2.5 m: (${e.x.toFixed(1)}, ${e.y.toFixed(1)}) vs (${x.toFixed(1)}, ${y.toFixed(1)})`);
+});
+
+test('find me: recent GPS fixes are averaged by accuracy; a start off the corridors lands on the nearest walkable spot', () => {
+  const now = 1e6, m = meanFix([{ x: 10, y: 0, acc: 10, t: now - 1000 }, { x: 0, y: 0, acc: 20, t: now - 2000 }, { x: 99, y: 99, acc: 5, t: now - 60000 }], now);
+  assert.equal(m.n, 2); assert.ok(Math.abs(m.x - 8) < 1e-9); assert.equal(m.acc, 10);
+  assert.equal(meanFix([], now), null);
+  const g = corridorsGrid(), s = nearestFree(g, 40, 13);   // between the y = 6 and y = 20 corridors
+  assert.ok(s && Math.abs(s.x - 40) < 0.3 && (Math.abs(s.y - 7) < 0.3 || Math.abs(s.y - 19) < 0.3));
+});

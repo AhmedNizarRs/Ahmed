@@ -779,20 +779,26 @@ test('Home sheet: drag it up and down like a maps app; a tap on its handle or ti
   await ctx.close();
 });
 
-test('inside with rough GPS (±14 m): Start asks "Where are you now?", rough GPS never moves you, and "Not here?" re-plans from the place you pick', async () => {
+test('inside with rough GPS (±14 m): Start does not ask where you are; it starts from your position and finds your exact spot as you walk; rough GPS never moves you; "Not here?" still re-plans from a place you pick', async () => {
   const stub = async page => { for (const h of ['https://server.arcgisonline.com/**', 'https://tile.openstreetmap.org/**', 'https://*.basemaps.cartocdn.com/**', 'https://tiles.openfreemap.org/**', 'https://tiles.versatiles.org/**']) await page.route(h, r => r.fulfill({ status: 503 })); };
   const { ctx, page, errors } = await open('#b=uos-central-labs-b3-test&f=ground-floor', { permissions: [...SENSORS, 'geolocation'], geolocation: { latitude: 25.28701, longitude: 55.47791, accuracy: 14 } });
   await stub(page);
   await page.waitForFunction(() => window.DALIL_APP.gps().acc != null);
   await search(page, 'Geotechnical'); await page.click('#results button[data-pick]'); await pageIs(page, 'route');
+  const from = await page.evaluate(() => window.DALIL_APP.state.fromId);
+  assert.match(from, /^~-?\d+(\.\d)?,-?\d+(\.\d)?$/, 'the start is your GPS position on the walkable floor, not a guessed room');
   await page.click('#btnStart');
-  await page.waitForSelector('#dlgWhereNow[open]');
-  assert.match(await page.textContent('#whereNowHint'), /accurate to a few rooms/);
-  const opts = await page.$$eval('#whereNowList [data-here]', b => b.map(x => x.dataset.here));
-  assert.ok(opts.length >= 3, 'nearby places to choose from');
-  await page.click(`#whereNowList [data-here="${opts[0]}"]`);      // "I'm here"
   await pageIs(page, 'nav');
-  assert.equal(await page.evaluate(() => window.DALIL_APP.state.fromId), opts[0]);
+  assert.ok(await page.isHidden('#dlgWhereNow'), 'no "Where are you now?" question');
+  assert.equal(await page.evaluate(() => window.DALIL_APP.state.fromId), from);
+  await wakeSensors(page);
+  assert.ok(await page.evaluate(() => !!window.DALIL_APP.nav.fm), 'find me runs while you walk');
+  assert.match(await page.textContent('#navModeText'), /Finding your exact spot as you walk/);
+  const opts = [from];
+  // Walking the route from that start (already right): find me never moves you somewhere else. This short walk
+  // through open halls may not be enough to be sure, and then it says nothing.
+  await walk(page, { seconds: 90, beta: 'geo', until: '!nav.fm' });
+  assert.equal(await page.evaluate(() => window.DALIL_APP.state.fromId), from, 'already right: the route was kept');
   // A ±14 m fix indoors is shown but does not move you
   const before = await page.evaluate(() => window.DALIL_APP.nav.pos);
   await ctx.setGeolocation({ latitude: 25.28712, longitude: 55.47800, accuracy: 14 }); await page.waitForTimeout(600);
@@ -805,6 +811,50 @@ test('inside with rough GPS (±14 m): Start asks "Where are you now?", rough GPS
   await pageIs(page, 'nav');
   assert.equal(await page.evaluate(() => window.DALIL_APP.state.fromId), pick);
   assert.match(await page.textContent('#navDest'), /Geotechnical/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('find me: GPS put the start 9 m off; walking (GPS drifting around you as it does indoors) the app finds where you really are and starts the route again from there', async () => {
+  const stub = async page => { for (const h of ['https://server.arcgisonline.com/**', 'https://tile.openstreetmap.org/**', 'https://*.basemaps.cartocdn.com/**', 'https://tiles.openfreemap.org/**', 'https://tiles.versatiles.org/**']) await page.route(h, r => r.fulfill({ status: 503 })); };
+  const { ctx, page, errors } = await open('#b=uos-central-labs-b3-test&f=ground-floor', { permissions: [...SENSORS, 'geolocation'], geolocation: { latitude: 25.28701, longitude: 55.47791, accuracy: 14 } });
+  await stub(page);
+  await page.waitForFunction(() => window.DALIL_APP.gps().acc != null);
+  await page.evaluate(() => { let s = 4242; window.__fmRnd = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; });
+  await search(page, 'Wind Energy'); await page.click('#results button[data-pick]'); await pageIs(page, 'route');
+  const from = await page.evaluate(() => window.DALIL_APP.state.fromId);
+  await page.click('#btnStart'); await pageIs(page, 'nav');
+  await wakeSensors(page, 'geo');
+  // You are really 9 m further along than the GPS start: walk the route from there. GPS (±14 m) comes every few
+  // steps, wandering around where you really are.
+  const res = await page.evaluate(async () => {
+    const A = window.DALIL_APP, n = A.nav, tr = A.tracker, leg = n.legs[0], path = leg.route.path.map(p => p.slice()), cum = leg.cum.slice(), B = leg.map.geo.bearing - (leg.map.geo.declination || 0);
+    const at = s => { let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; return Math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0]) * 180 / Math.PI; };
+    let s = 9, t = (window.__simT ||= performance.now()), steps0 = tr.steps, ex = 0, ey = 0, rs = 99;
+    const rr = () => { rs = (rs * 16807) % 2147483647; return rs / 2147483647; };
+    const posOf = s => { let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const f = (s - cum[i - 1]) / (cum[i] - cum[i - 1]); return [path[i - 1][0] + f * (path[i][0] - path[i - 1][0]), path[i - 1][1] + f * (path[i][1] - path[i - 1][1])]; };
+    const from0 = A.state.fromId;
+    for (let k = 0; k < 4000 && n.fm && s < cum[cum.length - 1] - 1; k++, t += 20) {
+      const H = ((90 + B - at(s) + (rr() - 0.5) * 6) % 360 + 360) % 360, g = 9.81 + 2.6 * Math.sin(2 * Math.PI * 1.8 * t / 1000), was = tr.steps;
+      tr.orient({ alpha: (360 - H) % 360, beta: 60, gamma: 0, absolute: true }, true, t); tr.motion({ accelerationIncludingGravity: { x: 0, y: g, z: 0.3 } }, t);
+      if (tr.steps > was) {
+        s += 0.68;
+        if (tr.steps % 5 === 0) { ex = 0.8 * ex + (rr() - 0.5) * 8; ey = 0.8 * ey + (rr() - 0.5) * 8; const [px, py] = posOf(s), [lng, lat] = A.toWorld(px + ex, py + ey); A.feedFix({ lng, lat, acc: 14, t: Date.now() }); }
+      }
+    }
+    window.__simT = t;
+    const L = cum[cum.length - 1], cl = n.legs[n.steps[n.i].leg], cp = cl.route.path, cc = cl.cum;
+    // where the app now puts you
+    let j = 1; while (j < cc.length - 1 && cc[j] < n.pos) j++; const fj = cc[j] > cc[j - 1] ? (n.pos - cc[j - 1]) / (cc[j] - cc[j - 1]) : 0, p = [cp[j - 1][0] + fj * (cp[j][0] - cp[j - 1][0]), cp[j - 1][1] + fj * (cp[j][1] - cp[j - 1][1])];
+    // where the walker really is now, on the original path
+    let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const f = (s - cum[i - 1]) / (cum[i] - cum[i - 1]), tx = path[i - 1][0] + f * (path[i][0] - path[i - 1][0]), ty = path[i - 1][1] + f * (path[i][1] - path[i - 1][1]);
+    return { from: A.state.fromId, settled: !n.fm, auto: A.state.fromAuto, steps: tr.steps - steps0, off: Math.hypot(p[0] - tx, p[1] - ty), L, s };
+  });
+  assert.ok(res.settled && res.auto === null, `find me settled on you (after ${res.steps} steps, ${res.s.toFixed(0)} of ${res.L.toFixed(0)} m)`);
+  assert.ok(res.off < 3, `the app puts you where you really are (${res.off.toFixed(1)} m off)`);
+  assert.notEqual(res.from, from, 'the start moved to where you really are');
+  assert.match(res.from, /^~/);
+  assert.match(await page.evaluate(() => window.DALIL_APP.spoken.slice(-3).join(' | ')), /Found where you are/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

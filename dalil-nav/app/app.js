@@ -14,6 +14,7 @@ import { warp, warpSize, traceWalls, combine, maskToMap } from './snapplan.js';
 import { fitGeo, planBox as geoBox, planToWorld, carryGeo, moveRing } from './georef.js';
 import { openPlacer, closePlacer, placerState } from './placeui.js';
 import { openSketch, closeSketch, sketchState, keptSketches } from './sketchui.js';
+import { FindMe, meanFix, nearestFree } from './findme.js';
 
 /* =========================================================================
    Settings, storage and the building's config (every read/write guarded: private mode may throw)
@@ -112,6 +113,7 @@ function distFor(map, A, B, m = mode()) {
 function pointOf(map, id) {
   if (!map || !id) return null;
   if (id === '@spot') { const sp = store.get('dalil.spot', null); return sp && sp.b === map.building.id && sp.f === map.floor.id ? { id, virtual: true, nameEn: STR.en.mySpot, nameAr: STR.ar.mySpot, category: 'pin', x: sp.x, y: sp.y, facingDeg: 90 } : null; }
+  if (id[0] === '~') { const [x, y] = id.slice(1).split(',').map(Number); return isFinite(x) && isFinite(y) ? { id, virtual: true, auto: true, nameEn: STR.en.yourPos, nameAr: STR.ar.yourPos, category: 'pin', x, y, facingDeg: 90 } : null; }
   if (id[0] === '@') { const [x, y] = id.slice(1).split(',').map(Number); return isFinite(x) && isFinite(y) ? { id, virtual: true, nameEn: STR.en.pinName, nameAr: STR.ar.pinName, category: 'pin', x, y, facingDeg: 90 } : null; }
   return map.points.find(q => q.id === id) || null;
 }
@@ -348,7 +350,7 @@ function selectFloor(map, { keepFrom = false } = {}) {
 }
 function setFrom(id, { say = true, confirm = false } = {}) {
   const p = pt(id); if (!p) return false;
-  state.fromId = id; state.viewMap = state.map; state.fromManual = true; state.fromAt = Date.now(); state.outside = null; state.fromFacing = null;
+  state.fromId = id; state.viewMap = state.map; state.fromManual = true; state.fromAt = Date.now(); state.outside = null; state.fromFacing = null; state.fromAuto = null;
   if (state.toKey === keyOf(state.map, p)) state.toKey = null;
   renderAll();
   if (say) { const msg = confirm ? t('confirmed', pname(p)) : t('locSet', pname(p)); announce(msg); toast(msg); }
@@ -358,6 +360,7 @@ function setFrom(id, { say = true, confirm = false } = {}) {
 function setDest(key, { chip = null, say = true } = {}) {
   const d = resolve(key); if (!d) return;
   state.toKey = key; state.chip = chip; state.viewMap = state.map;
+  if (needWhereNow()) autoFrom();   // the route page already shows the start the directions will use
   go('route');
   const r = planTo(key);
   if (say) announce(r ? t('routeTo', pname(d.p), fmtM(r.distance_m), fmtMin(secsFor(r))) : pname(d.p));
@@ -700,6 +703,58 @@ function needWhereNow() {
   const f = locator.fresh(120000); if (!f || !state.map.geo) return false;
   return f.acc > 8;
 }
+/* Where you are, worked out instead of asked (founder, 29 Nov 2026: "I don't want it to ask me where are you now.
+   I want it to already know by itself"; the question came from his +-14 m test at Fine Arts). Best first:
+   - the entrance you just walked in through: GPS saw you outside this building less than 45 s ago;
+   - else your GPS position itself (recent fixes averaged, put on the nearest walkable spot), not the room nearest it;
+   then, once you walk, "find me" (findme.js) matches your steps and compass to the corridors and moves the start to
+   where you really are. "Not here?" stays on the directions screen for anyone who wants to say it themselves. */
+const fixLog = [];
+function logFix(f) { fixLog.push({ lng: f.lng, lat: f.lat, acc: f.acc, t: Date.now() }); while (fixLog.length > 30 || (fixLog.length && Date.now() - fixLog[0].t > 120000)) fixLog.shift(); }
+function autoStart(m = state.map) {
+  if (!m?.geo) return null;
+  const g = routerOf(m)?.grid('walk'), now = Date.now();
+  const mf = meanFix(fixLog.map(f => ({ ...fixOn(m, f), t: f.t })), now, 120000);
+  const lo = state.lastOut;
+  if (lo && lo.b === m.building.id && lo.f === m.floor.id && now - lo.at < 45000 && !(mf && outsideOf(m, mf))) {
+    const e = pt(lo.id); if (e) return { id: e.id, x: e.x, y: e.y, r: 4 + (now - lo.at) / 1000, how: 'door' };
+  }
+  if (!mf) return null;
+  const s = g ? nearestFree(g, mf.x, mf.y, mf.acc + 10) : { x: mf.x, y: mf.y }; if (!s) return null;
+  return { id: `~${s.x.toFixed(1)},${s.y.toFixed(1)}`, x: s.x, y: s.y, r: Math.max(6, mf.acc), how: 'gps', acc: mf.acc };
+}
+function autoFrom() {
+  const a = autoStart(); if (!a) return null;
+  state.fromId = a.id; state.fromAuto = a; state.fromManual = false; state.fromFacing = null; state.outside = null;
+  analytics.add('auto_start', { how: a.how });
+  return a;
+}
+// While you walk: the guesses that fit your walk are kept; once they agree, the start moves there (if it was off).
+function findMeStart(leg) {
+  nav.fm = null;
+  const a = state.fromAuto; if (!a || a.id !== state.fromId || nav.sim || nav.kiosk) return;
+  const g = routerOf(leg.map)?.grid('walk'), pr = priorFor(leg.map); if (!g || !pr) return;
+  const fm = new FindMe(g, { beta: pr.beta, stride: myStride(), rnd: globalThis.__fmRnd || Math.random });   // tests may fix the dice
+  if (fm.seed(a.x, a.y, a.r) < 50) return;
+  nav.fm = fm; nav.fmMap = leg.map;
+}
+function findMeStep() {
+  const fm = nav.fm, s = nav.steps[nav.i];
+  if (!fm || s.kind === 'floor' || nav.legs[s.leg].map !== nav.fmMap) { nav.fm = null; return; }
+  fm.step(tracker.heading);
+  if (fm.lost) { nav.fm = null; renderMode(); return; }
+  const e = fm.sure(); if (!e) return;
+  const leg = nav.legs[s.leg], here = pointAt(leg.route.path, leg.cum, nav.pos), m = leg.map;
+  // A second opinion: where recent GPS puts you. If it clearly disagrees, keep walking and say nothing yet
+  // (offline on UoS B3, the few answers far off were all far from where GPS was).
+  const mf = meanFix(fixLog.map(f => ({ ...fixOn(m, f), t: f.t })), Date.now(), 20000);
+  if (mf && Math.hypot(mf.x - e.x, mf.y - e.y) > mf.acc + 6) return;
+  nav.fm = null; state.fromAuto = null;
+  let near = null, nd = Infinity; for (const p of m.points) { if (p.virtual) continue; const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < nd) { nd = d; near = p; } }
+  analytics.add('find_me', { steps: e.steps, moved: Math.round(Math.hypot(here.x - e.x, here.y - e.y)) });
+  if (Math.hypot(here.x - e.x, here.y - e.y) <= 3) { announce(t('fmSure')); renderMode(); return; }
+  rerouteFrom(m, `~${e.x.toFixed(1)},${e.y.toFixed(1)}`, near && nd < 15 ? t('fmFoundNear', pname(near)) : t('fmFound'));
+}
 function whereNowCands(mode) {
   let m = state.map, at = null, r = 25;
   if (mode === 'nav' && nav.active) { const s = nav.steps[nav.i], leg = nav.legs[s.leg]; m = leg.map; const p = pointAt(leg.route.path, leg.cum, nav.pos); at = { x: p.x, y: p.y }; r = 20; }
@@ -1008,7 +1063,7 @@ function startNav({ camera = false, preview = false } = {}) {
   rememberTrip(state.toKey);
   gpsStart();
   Object.assign(nav, { active: true, retried: false, var: 9, plan, legs, steps, leg: -1, i: 0, pos: 0, sim: false, dwell: 0, toKey: state.toKey, rot: null, mode: sensors ? 'starting' : 'off',
-    view: 'map', follower: null, arrow: 0, soonFor: -1, started: performance.now(), everStepped: false, transfer: null, kiosk: preview, offReason: preview ? 'preview' : 'none' });
+    view: 'map', follower: null, arrow: 0, soonFor: -1, started: performance.now(), everStepped: false, transfer: null, kiosk: preview, fm: undefined, offReason: preview ? 'preview' : 'none' });
   $('#nav').classList.remove('tracking'); hideMotionCard();
   setViewUI('map');
   go('nav');
@@ -1054,7 +1109,7 @@ function endNav({ silent = false } = {}) {
   if (arrivedAt) { const lp = nav.legs[nav.legs.length - 1]?.route.path, n = lp?.length || 0; if (n >= 2) state.fromFacing = { key: arrivedAt.key, deg: Math.round(Math.atan2(lp[n - 1][1] - lp[n - 2][1], lp[n - 1][0] - lp[n - 2][0]) * 180 / Math.PI), t: Date.now() }; }
   stopSim(); saveCalibration();
   if (nav.i < nav.steps.length - 1) analytics.add('nav_stop', { step: nav.i + 1, of: nav.steps.length });
-  nav.active = false; nav.signsOnly = false; cancelAnimationFrame(nav.loop);
+  nav.active = false; nav.signsOnly = false; nav.fm = null; cancelAnimationFrame(nav.loop);
   tracker.onStep = null; tracker.stop(); tracker.reset(); navMap.setAccuracy(null); gps.used = false;
   stopCam();
   try { speechSynthesis?.cancel(); } catch { }
@@ -1099,6 +1154,7 @@ function enableTracking() {
   const pr = priorFor(leg.map); if (pr) nav.follower.setPrior(pr.beta, { weight: pr.weight, trusted: pr.trusted });
   nav.follower.setLeg(leg.route.path, leg.cum); nav.follower.anchor(nav.pos, { learn: false });
   tracker.onStep = onTrackerStep;
+  if (nav.fm === undefined) findMeStart(leg);
   $('#nav').classList.add('tracking');
   if (nav.steps[nav.i].kind === 'floor') nav.transfer = { steps0: tracker.steps, lifts0: tracker.liftEvents };
   renderMode(); renderNavStep();
@@ -1108,6 +1164,7 @@ function onTrackerStep(ts) {
   const s = nav.steps[nav.i];
   if (s.kind === 'arrive') return;
   nav.everStepped = true; nav.var += 0.15;
+  if (nav.fm) findMeStep();
   if (s.kind === 'floor') { floorStep(ts); return; }
   const wasWrong = nav.follower.wrong;
   nav.pos = nav.follower.step(tracker.heading, { steady: tracker.steady() });
@@ -1173,9 +1230,9 @@ function renderMode() {
   const m = nav.sim ? 'preview' : nav.mode === 'starting' ? 'starting' : nav.mode === 'off' ? 'off'
     : s?.kind === 'floor' ? 'floor' : nav.follower?.wrong ? 'wrong' : !nav.follower?.usable ? 'align'
     : !nav.everStepped && performance.now() - nav.started > 6000 ? 'still' : 'follow';
-  const g = gpsLive() && !nav.sim, mm = m === 'off' && g ? 'gps' : m;
-  const el = $('#navMode'); el.dataset.mode = mm === 'gps' ? 'follow' : mm;
-  $('#navModeText').textContent = t({ preview: 'modePreview', starting: 'modeStarting', off: 'modeOff', floor: 'modeFloor', wrong: 'modeWrong', align: 'modeAlign', still: 'modeStill', follow: 'modeFollow', gps: 'modeGps' }[mm])
+  const g = gpsLive() && !nav.sim, mm = m === 'off' && g ? 'gps' : nav.fm && (m === 'follow' || m === 'still') ? 'find' : m;
+  const el = $('#navMode'); el.dataset.mode = mm === 'gps' || mm === 'find' ? 'follow' : mm;
+  $('#navModeText').textContent = t({ preview: 'modePreview', starting: 'modeStarting', off: 'modeOff', floor: 'modeFloor', wrong: 'modeWrong', align: 'modeAlign', still: 'modeStill', follow: 'modeFollow', gps: 'modeGps', find: 'modeFind' }[mm])
     + (g && mm !== 'floor' ? ` · ${t('gpsAcc', Math.round(gps.acc))}` : '');
   el.title = t(m === 'preview' ? 'previewNote' : 'modeFollowHint');
   $('#hudCard').classList.toggle('wrong', m === 'wrong');
@@ -1462,11 +1519,12 @@ function gpsStart() { if (gpsAllowed() && gpsMapHere()) { locator.start(onFix, o
 function gpsStop() { locator.stop(); gps.used = false; gps.fromId = null; navMap?.setAccuracy(null); homeMap?.setAccuracy(null); renderGpsBits(); }
 function onGpsError(kind) { gps.used = false; if (kind === 'denied' && gps.userAsked) toast(t('gpsDenied')); renderGpsBits(); if (nav.active) { renderMode(); showMotionCard(); } }
 function fixOn(map, f) { if (!map?.geo) return null; const p = planFromGeo(map.geo)(f.lng, f.lat); return { x: p.x, y: p.y, acc: f.acc }; }
-function onFix(f) { if (nav.active) fuseFix(f); else homeFix(f); }
+function onFix(f) { logFix(f); if (nav.active) fuseFix(f); else homeFix(f); }
 function fuseFix(f) {
   const s = nav.steps[nav.i]; if (!s || nav.sim) return;
   const leg = nav.legs[s.leg], q = fixOn(leg.map, f);
   navMap.setAccuracy(q, q?.acc); gps.acc = q?.acc ?? null;
+  if (q && nav.fm && leg.map === nav.fmMap) nav.fm.fix(q.x, q.y, q.acc);
   const wasLive = gpsLive(); gps.used = false;
   if (q && s.kind !== 'floor' && s.kind !== 'arrive' && q.acc <= (outsideOf(leg.map, q) ? GPS_MAX_ACC : GPS_IN_MAX)) {
     const pr = projectOnPath(leg.route.path, leg.cum, q.x, q.y);
@@ -1512,7 +1570,7 @@ function homeFix(f) {
   homeMap?.setAccuracy(q, q?.acc); homeYou(); nearCheck(); renderBuildingsThrottled();
   const out = q && q.acc <= 80 && !state.fromManual ? outsideOf(m, q) : null;
   if (out) {
-    const changed = state.fromId !== out.id || !outsideNow(); state.outside = out; gps.fromId = null;
+    const changed = state.fromId !== out.id || !outsideNow(); state.outside = out; state.lastOut = out; gps.fromId = null;
     if (changed) { state.fromId = out.id; renderAll(); homeFrame(); }
     renderGpsBits(); return;
   }
@@ -1548,15 +1606,15 @@ function navTag(link) {
   rerouteFrom(m, link.at);
   return true;
 }
-function rerouteFrom(m, pointId) {
+function rerouteFrom(m, pointId, say = null) {
   const keep = nav.follower;
   if (m !== state.map) selectFloor(m); state.fromId = pointId;
   const plan = planTo(nav.toKey);
   if (!plan) { toast(t('noRoute')); return; }
   const { legs, steps } = planSteps(plan);
-  Object.assign(nav, { plan, legs, steps, leg: -1, i: 0, pos: 0, soonFor: -1 });
+  Object.assign(nav, { plan, legs, steps, leg: -1, i: -1, pos: 0, soonFor: -1 });   // i: -1 so the new first step is spoken with its reason
   if (keep) { const pr = priorFor(legs[0].map); if (!pr) keep.resetFrame(); }
-  const msg = t('rerouted', pname(pt(pointId)));
+  const msg = say || t('rerouted', pname(pt(pointId)));
   toast(msg);
   goStep(0, { intro: msg });
   analytics.add('reroute', { at: pointId });
@@ -2438,7 +2496,7 @@ function bind() {
   // Route page
   $('#optStepFree').addEventListener('change', e => setStepFree(e.target.checked));
   $('#btnFav').onclick = () => { if (state.toKey) { const on = toggleFav(state.toKey); announce(t(on ? 'saved' : 'unsave')); toast(t(on ? 'saved' : 'unsave')); } };
-  $('#btnStart').onclick = () => { if (outsideNow() && !state.kiosk) { openOutsideStart(); return; } if (needWhereNow()) { openWhereNow('start'); return; } startNav({ preview: !!state.kiosk }); };
+  $('#btnStart').onclick = () => { if (outsideNow() && !state.kiosk) { openOutsideStart(); return; } if (needWhereNow()) autoFrom(); startNav({ preview: !!state.kiosk }); };
   $('#btnNotHere').onclick = () => openWhereNow('nav');
   $('#btnImHere').onclick = imHere;
   $('#btnAskYes').onclick = () => { $('#arriveAsk').hidden = true; imHere(); };
@@ -2584,7 +2642,7 @@ async function init() {
   return r;
 }
 
-window.DALIL_APP = { state, settings, spoken, nav, tracker, analytics, parseLink, buildSteps, routeFor, pointOf, go, page: () => pageNow, config: () => cfg,
+window.DALIL_APP = { feedFix: f => onFix(f), toWorld: (x, y) => geoTransform(state.map.geo)(x, y), state, settings, spoken, nav, tracker, analytics, parseLink, buildSteps, routeFor, pointOf, go, page: () => pageNow, config: () => cfg,
   views: () => ({ routeMap, mainMap, navMap, floorMap: mainMap }), outdoor: () => outdoorCtl, homeMap: () => homeCtl, survey: () => sv, snap: () => sn, placer: placerState, sketch: sketchState, camera: () => camGuide, gps: () => ({ ...gps, on: locator.on, state: locator.state }), ready: init() };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

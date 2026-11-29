@@ -120,6 +120,7 @@ export const STR = {
     // Floor map
     mapTip: 'Tap a place for directions, or tap the floor to drop a pin.', mapOf: (b, f) => `Map of ${b}, ${f}.`, zoomIn: 'Zoom in', zoomOut: 'Zoom out', recenter: 'Show my position',
     floorsLabel: 'Floors', viewFloor: f => `Show ${f}`, yourFloor: 'You are on this floor', toFloor: f => `To ${f}`,
+    yourPos: 'Your position', modeFind: 'Finding your exact spot as you walk', fmSure: 'Your position is confirmed.', fmFound: 'Found where you are. The route starts from here now.', fmFoundNear: p => `Found where you are: near ${p}. The route starts from here now.`,
     pinName: 'Dropped pin', mySpot: 'My spot', pinAt: f => `Spot on ${f}`, pinGo: 'Directions here', pinSave: 'Save as my spot',
     spotSaved: 'Saved as your spot. Find it in Saved places, or search “my spot”.', pinOutside: 'Choose a spot inside the building.',
     // Settings
@@ -269,6 +270,7 @@ export const STR = {
     dalilTag: 'لافتة دليل', locSet: n => `موقعك الآن: ${n}.`, confirmed: n => `تم التأكيد: أنت عند ${n}.`,
     mapTip: 'اضغط على مكان للاتجاهات، أو على الأرضية لوضع علامة.', mapOf: (b, f) => `خريطة ${b}، ${f}.`, zoomIn: 'تكبير', zoomOut: 'تصغير', recenter: 'أظهر موقعي',
     floorsLabel: 'الطوابق', viewFloor: f => `عرض ${f}`, yourFloor: 'أنت في هذا الطابق', toFloor: f => `إلى ${f}`,
+    yourPos: 'موقعك', modeFind: 'نحدّد مكانك بدقة وأنت تمشي', fmSure: 'تأكّدنا من موقعك.', fmFound: 'وجدنا مكانك. يبدأ المسار من هنا الآن.', fmFoundNear: p => `وجدنا مكانك: قرب ${p}. يبدأ المسار من هنا الآن.`,
     pinName: 'علامة على الخريطة', mySpot: 'مكاني', pinAt: f => `علامة في ${f}`, pinGo: 'الاتجاهات إلى هنا', pinSave: 'احفظه كمكاني',
     spotSaved: 'تم الحفظ كمكانك. ستجده في الأماكن المحفوظة، أو ابحث عن «مكاني».', pinOutside: 'اختر مكاناً داخل المبنى.',
     language: 'اللغة', textSize: 'حجم النص', size_normal: 'عادي', size_large: 'كبير', size_xl: 'كبير جداً',
