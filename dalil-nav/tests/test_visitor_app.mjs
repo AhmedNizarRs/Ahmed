@@ -829,6 +829,12 @@ test('find me: GPS put the start 9 m off; walking (GPS drifting around you as it
   await page.click('#btnStart'); await pageIs(page, 'nav');
   await wakeSensors(page, 'geo');
   await ctx.setGeolocation(null).catch(() => {});   // the test feeds its own drifting GPS below; no stray fixes from the browser
+  // The live wake-up above may or may not count a step; start find me's guesses again here so every run is the same
+  await page.evaluate(() => {
+    const A = window.DALIL_APP, n = A.nav, a = A.state.fromAuto; let sd = 4242;
+    const rnd = () => { sd |= 0; sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    if (n.fm && a) { n.fm.steps = 0; for (const c of n.fm.c) { c.rnd = rnd; c.steps = 0; c.reseeds = 0; c.calm = 0; c.lost = false; c.seed(a.x, a.y, a.r); } }
+  });
   // You are really 9 m further along than the GPS start: walk the route from there. GPS (±14 m) comes every few
   // steps, wandering around where you really are.
   const res = await page.evaluate(async () => {
@@ -852,9 +858,9 @@ test('find me: GPS put the start 9 m off; walking (GPS drifting around you as it
     let j = 1; while (j < cc.length - 1 && cc[j] < n.pos) j++; const fj = cc[j] > cc[j - 1] ? (n.pos - cc[j - 1]) / (cc[j] - cc[j - 1]) : 0, p = [cp[j - 1][0] + fj * (cp[j][0] - cp[j - 1][0]), cp[j - 1][1] + fj * (cp[j][1] - cp[j - 1][1])];
     // where the walker really is now, on the original path
     let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const f = (s - cum[i - 1]) / (cum[i] - cum[i - 1]), tx = path[i - 1][0] + f * (path[i][0] - path[i - 1][0]), ty = path[i - 1][1] + f * (path[i][1] - path[i - 1][1]);
-    return { from: A.state.fromId, settled: !n.fm, auto: A.state.fromAuto, steps: tr.steps - steps0, off: Math.hypot(p[0] - tx, p[1] - ty), L, s };
+    const fe = n.fm ? n.fm.estimate() : null; return { dbg: JSON.stringify({ map: A.state.map.building.id, fm: !!n.fm, lost: n.fm?.lost, clouds: n.fm?.c?.length, est: fe && [fe.x.toFixed(1), fe.y.toFixed(1), fe.spread.toFixed(1)], auto: A.state.fromAuto }), from: A.state.fromId, settled: !n.fm, auto: A.state.fromAuto, steps: tr.steps - steps0, off: Math.hypot(p[0] - tx, p[1] - ty), L, s };
   });
-  assert.ok(res.settled && res.auto === null, `find me settled on you (after ${res.steps} steps, ${res.s.toFixed(0)} of ${res.L.toFixed(0)} m)`);
+  assert.ok(res.settled && res.auto === null, `find me settled on you (after ${res.steps} steps, ${res.s.toFixed(0)} of ${res.L.toFixed(0)} m) ${res.dbg}`);
   assert.ok(res.off < 3, `the app puts you where you really are (${res.off.toFixed(1)} m off)`);
   assert.notEqual(res.from, from, 'the start moved to where you really are');
   assert.match(res.from, /^~/);

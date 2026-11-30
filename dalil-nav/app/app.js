@@ -751,7 +751,8 @@ function findMeStep() {
   const leg = nav.legs[s.leg], here = pointAt(leg.route.path, leg.cum, nav.pos), m = leg.map;
   // A second opinion: where recent GPS puts you. If it clearly disagrees, keep walking and say nothing yet
   // (offline on UoS B3, the few answers far off were all far from where GPS was).
-  const mf = meanFix(fixLog.map(f => ({ ...fixOn(m, f), t: f.t })), Date.now(), 20000);
+  // (the latest three fixes: where GPS puts you now; a longer average lags behind you as you walk)
+  const mf = meanFix(fixLog.slice(-3).map(f => ({ ...fixOn(m, f), t: f.t })), Date.now(), 20000);
   if (mf && Math.hypot(mf.x - e.x, mf.y - e.y) > mf.acc + 6) return;
   nav.fm = null; state.fromAuto = null;
   let near = null, nd = Infinity; for (const p of m.points) { if (p.virtual) continue; const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < nd) { nd = d; near = p; } }

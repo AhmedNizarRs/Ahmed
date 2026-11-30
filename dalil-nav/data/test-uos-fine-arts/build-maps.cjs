@@ -25,8 +25,15 @@ const CFG = JSON.parse(fs.readFileSync(path.join(DIR, 'floors.json'), 'utf8'));
       loadDXFText(text, F.dxf);
       $('selUnits').value = 'm'; applyUnits(false);
       $('inBuilding').value = B; $('inFloor').value = F.floor;
-      for (const [nameEn, nameAr, cat, x, y, o = {}] of F.points) addPoint(x, y, { nameEn, nameAr, cat, ...o });
-      S.geo = { origin: geo.origin, bearing: geo.bearing, scale: geo.scale };   // World position (see make_dxf.py)
+      // The Mapper moves a drawing so its corner (outliers aside) is 0,0 (S.off, metres here). Places and the world
+      // position are in the drawing's own metres, so they move with it (a drawing with lines left of or below the
+      // building, like the street and porch steps in the evacuation-plan photo, would otherwise end up 1-2 m off).
+      const [ox, oy] = S.off || [0, 0];
+      for (const [nameEn, nameAr, cat, x, y, o = {}] of F.points) addPoint(x - ox, y - oy, { nameEn, nameAr, cat, ...o });
+      const lat0 = geo.origin[1], b = geo.bearing * Math.PI / 180, k = geo.scale || 1;
+      const mlng = 111412.84 * Math.cos(lat0 * Math.PI / 180), mlat = 111132.92 - 559.82 * Math.cos(2 * lat0 * Math.PI / 180);
+      const e = k * (ox * Math.cos(b) + oy * Math.sin(b)), n = k * (-ox * Math.sin(b) + oy * Math.cos(b));
+      S.geo = { origin: [geo.origin[0] + e / mlng, geo.origin[1] + n / mlat], bearing: geo.bearing, scale: geo.scale };   // World position (see make_dxf.py)
       if (F.indoor === false) $('chkIndoor').checked = false;   // the drawing's outer wall has gaps (see make_dxf.py)
       if (F.thin === false) $('chkThin').checked = false;
       ensureGrids();
