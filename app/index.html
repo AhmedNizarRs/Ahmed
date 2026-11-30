@@ -470,6 +470,7 @@
           <label><input type="radio" name="pace" value="normal"><span data-i18n="pace_normal">Normal</span></label>
           <label><input type="radio" name="pace" value="fast"><span data-i18n="pace_fast">Fast</span></label>
         </div>
+        <div class="learn-row"><p class="set-label" data-i18n="learnTitle">Learned from your walks</p><p id="learnInfo" class="muted small"></p><button id="btnForgetLearned" class="btn tertiary" type="button" hidden data-i18n="learnForget">Forget what DALIL learned</button></div>
       </fieldset>
       <fieldset class="set-group" id="setMapSec"><legend data-i18n="mapData">Building map</legend>
         <label class="field"><span data-i18n="building">Building</span><select id="setBuilding"></select></label>
@@ -590,8 +591,10 @@
       <p id="arrivedStats" class="muted num"></p>
       <div id="qibla" class="qibla" hidden><span id="qiblaArrow" class="qibla-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 18 14h-4v8h-4v-8H6z"/></svg></span><span><strong data-i18n="qiblaTitle">Qibla</strong><small id="qiblaText"></small></span></div>
       <p class="muted" data-i18n="arrivedHint">Look for the sign to make sure.</p>
+      <p id="arrivedLearned" class="arrived-learned" role="status" hidden></p>
       <button id="btnArrivedDone" class="btn primary xl" type="button" data-i18n="done">Done</button>
       <button id="btnArrivedSave" class="btn secondary" type="button" data-i18n="savePlace">Save this place</button>
+      <button id="btnArrivedNotYet" class="btn tertiary" type="button" hidden data-i18n="notYetBtn">Not there yet</button>
     </div>
   </div>
 
