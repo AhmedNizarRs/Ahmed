@@ -21,6 +21,9 @@ const segDist = (px, py, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2
 // Easiest route, not just the shortest (founder, Nov 2026: "the easiest path, the closest path"): a cell close to a wall
 // costs a little more, so routes keep to the middle of corridors and open halls instead of squeezing past furniture,
 // door frames and room corners. It never adds more than a few metres; distances shown are still true metres.
+// Your step length for "(about 26 steps)" (learned on the phone, learn.js); 0.7 m until it is set.
+let STEP_M = 0.7;
+export function setStepLength(v) { if (v > 0.3 && v < 1.2) STEP_M = v; }
 const EASE_M = 1.0, EASE_K = 0.5, NEAR_M = 0.5, NEAR_K = 6, CLEAR_M = 0.5;
 function clearance(g) {
   const { W, H, occ } = g, d = new Float32Array(W * H), INF = 1e9;
@@ -119,7 +122,8 @@ export class Router {
   }
 
   // Route A → B. fromEnd: search from B instead (shares one field for many starts, e.g. every lift to one room).
-  route(mode, A, B, { fromEnd = false, points = this.map.points } = {}) {
+  // endCut: end this many metres before B (where you really stop at that place, learned from "I'm here": learn.js).
+  route(mode, A, B, { fromEnd = false, points = this.map.points, endCut = 0 } = {}) {
     const g = this.grid(mode), S = fromEnd ? B : A, T = fromEnd ? A : B;
     const f = this.field(mode, S.x, S.y), t = this.snap(g, T.x, T.y);
     if (!f.dist || t < 0 || !isFinite(f.dist[t])) return null;
@@ -137,10 +141,10 @@ export class Router {
       if (best < 0) return null; k = best; cells.push(k);
     }
     if (!fromEnd) cells.reverse();          // now A … B
-    return this.finish(g, cells, A, B, mode, points);
+    return this.finish(g, cells, A, B, mode, points, endCut);
   }
 
-  finish(g, cells, A, B, mode, points) {
+  finish(g, cells, A, B, mode, points, endCut = 0) {
     const { W } = g;
     const pts = cells.map(c => [g.x0 + (c % W + 0.5) * g.cell, g.y0 + (((c / W) | 0) + 0.5) * g.cell]);
     pts[0] = [A.x, A.y]; if (pts.length > 1) pts[pts.length - 1] = [B.x, B.y]; else pts.push([B.x, B.y]);
@@ -154,6 +158,15 @@ export class Router {
       let b = a + 1, lo = Math.min(clr[a], clr[b]);
       while (b + 1 < pts.length) { const lo2 = Math.min(lo, clr[b + 1]); if (!this.los(g, pts[a][0], pts[a][1], pts[b + 1][0], pts[b + 1][1], Math.min(T, lo2) - 0.5)) break; lo = lo2; b++; }
       path.push(pts[b]); a = b;
+    }
+    if (endCut > 0) {   // shorten the end, never to less than a metre
+      let tot = 0; for (let i = 1; i < path.length; i++) tot += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+      let cut = Math.min(endCut, tot - 1);
+      while (cut > 0 && path.length > 1) {
+        const a = path[path.length - 2], b = path[path.length - 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (L > cut) { path[path.length - 1] = [b[0] + (a[0] - b[0]) * cut / L, b[1] + (a[1] - b[1]) * cut / L]; break; }
+        path.pop(); cut -= L; if (path.length < 2) break;
+      }
     }
     const ins = instructions(path, A, B, mode, points, this.map.nav.speed);
     const r2 = v => Math.round(v * 100) / 100;
@@ -231,7 +244,7 @@ function instructions(fullPath, A, B, mode, points, speed = {}) {
     }
   }
   const total = legs.reduce((a, l) => a + l.len, 0);
-  const m = d => Math.max(1, Math.round(d)), st = d => Math.max(1, Math.round(d / 0.7));
+  const m = d => Math.max(1, Math.round(d)), st = d => Math.max(1, Math.round(d / STEP_M));
   const arM = n => n === 1 ? 'متراً واحداً' : n === 2 ? 'مترين' : (n <= 10 ? `${n} أمتار` : `${n} متراً`);
   const arS = n => n === 1 ? 'خطوة واحدة' : n === 2 ? 'خطوتين' : (n <= 10 ? `${n} خطوات` : `${n} خطوة`);
   const walkTxt = d => { const a = m(d), b = st(d); return mode === 'chair' ? { en: `continue ${a} m`, ar: `تابع ${arM(a)}` } : { en: `walk ${a} m (about ${b} steps)`, ar: `امشِ ${arM(a)} (حوالي ${arS(b)})` }; };

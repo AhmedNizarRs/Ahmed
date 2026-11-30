@@ -192,3 +192,32 @@ test('route line: routes keep to the middle where there is room; the drawn width
   mins.sort((a, b) => a - b);
   assert.ok(mins[Math.floor(mins.length / 2)] >= 0.4, `median closest approach ${mins[Math.floor(mins.length / 2)].toFixed(2)} m (was 0.28 m before)`);
 });
+
+// Learning from "I'm here" / "Not there yet" (learn.js)
+import { learnArrival, learnSegment } from '../app/learn.js';
+test('learning: a longer step and one deep pin are told apart over a few walks; the count lands within a couple of metres', () => {
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const run = (trueStride, trueCut, trips) => {
+    let stride = 0.68, n = 0; const cut = {}, err = [];
+    for (let i = 0; i < trips; i++) {
+      const place = 'ABCD'[Math.floor(rnd() * 4)], L = 20 + rnd() * 60;
+      const counted = (L - (trueCut[place] || 0)) * stride / trueStride * (1 + (rnd() - 0.5) * 0.06);
+      err.push(Math.abs((L - (cut[place] || 0)) - counted));
+      const r = learnArrival({ L, counted, stride0: stride, cut0: cut[place] || 0, strideN: n++ }); if (r) { stride = r.stride; cut[place] = r.cut; }
+    }
+    return { stride, cut, late: err.slice(-6) };
+  };
+  const a = run(0.78, {}, 12);
+  assert.ok(Math.abs(a.stride - 0.78) < 0.03, `longer steps learned: ${a.stride}`);
+  assert.ok(Math.max(...a.late) < 3, `count lands within 3 m: ${a.late.map(v => v.toFixed(1))}`);
+  const b = run(0.68, { A: 6 }, 16);
+  assert.ok(Math.abs(b.stride - 0.68) < 0.03, `step stays: ${b.stride}`);
+  assert.ok(Math.abs(b.cut.A - 6) < 1.5, `the deep pin learned at its place: ${b.cut.A}`);
+  assert.ok(['B', 'C', 'D'].every(k => (b.cut[k] || 0) < 1.5), 'other places untouched');
+  assert.equal(learnArrival({ L: 6, counted: 4, stride0: 0.68 }), null, 'too short to learn from');
+});
+test('learning: a sign scanned 20 m on, when the app had counted 17 m, lengthens the step at once', () => {
+  const v = learnSegment({ real: 20, counted: 17, stride0: 0.68 });
+  assert.ok(v > 0.7 && v < 0.8, String(v));
+  assert.equal(learnSegment({ real: 5, counted: 4, stride0: 0.68 }), null);
+});

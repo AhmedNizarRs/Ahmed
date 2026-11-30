@@ -1,7 +1,8 @@
 // DALIL visitor app. No build step. Pages: Home, Search, Route, Where am I, Floor map, Settings, Getting here, Navigation.
 // Modules: i18n.js (strings, icons) · mapview.js (floor plan) · router.js (on-device routing) · tracker.js (compass and
 // steps) · camera.js (camera guide line, QR) · outdoor.js + providers.js (street maps). QR codes: vendor/qrcode.js (MIT).
-import { Router, plainStep, simplify } from './router.js';
+import { Router, plainStep, simplify, setStepLength } from './router.js';
+import { learnArrival, learnSegment, cutFor, rememberCut, logEvent } from './learn.js';
 import { STR, TILE_CATS, CAT_WORDS, CAT_ICONS, TURN_ICONS, TURN_ANGLE, UI, svgIco } from './i18n.js';
 import { MapView, BASE } from './mapview.js';
 import { geoTransform, haversine } from './outdoor.js';
@@ -102,8 +103,9 @@ function routeFor(map, A, B, m = mode(), opts = {}) {
   if (!map || !A || !B || A === B || (A.id === B.id && !A.virtual)) return null;
   if (!A.virtual && !B.virtual && !(map.closures || []).length && hasStored(map, m)) return map.routes[m][`${A.id}>${B.id}`] || null;
   const R = routerOf(map); if (!R) return null;
-  const k = `${map.building.id}|${map.floor.id}|${m}|${A.x},${A.y},${A.facingDeg ?? ''}>${B.x},${B.y}`;
-  if (!memo.has(k)) { memo.set(k, R.route(m, A, B, opts)); if (memo.size > 300) memo.delete(memo.keys().next().value); }
+  const cut = B.virtual ? 0 : cutFor(learned(), map, B.id);   // learned: where you really stop at this place (learn.js)
+  const k = `${map.building.id}|${map.floor.id}|${m}|${A.x},${A.y},${A.facingDeg ?? ''}>${B.x},${B.y}|${cut}`;
+  if (!memo.has(k)) { memo.set(k, R.route(m, A, B, { ...opts, endCut: cut })); if (memo.size > 300) memo.delete(memo.keys().next().value); }
   return memo.get(k);
 }
 function distFor(map, A, B, m = mode()) {
@@ -1022,6 +1024,10 @@ function renderSettings() {
   $('#setProvider').innerHTML = providerOptions();
   $('#privacyStats').hidden = !cfg.analytics?.endpoint;
   const n = addedCount(); $('#addedInfo').textContent = n ? t('placesYouAdded', n) : t('placesHowTo'); $('#btnExportPlaces').hidden = !n;
+  // What DALIL learned from your walks (learn.js): your step length and the places where you stop short of the pin
+  const st = store.get('dalil.stride', null), places = Object.values(learned().places || {}).filter(p => p.cut >= 0.5).length;
+  $('#learnInfo').textContent = st || places ? t('learnInfo', Math.round(myStride() * 100), places) : t('learnNone');
+  $('#btnForgetLearned').hidden = !(st || places);
 }
 function resolvedTheme() { return settings.theme === 'system' ? (mq('(prefers-color-scheme: dark)') ? 'dark' : 'light') : settings.theme; }
 function applyDisplay() {
@@ -1065,7 +1071,7 @@ function startNav({ camera = false, preview = false } = {}) {
   rememberTrip(state.toKey);
   gpsStart();
   Object.assign(nav, { active: true, retried: false, var: 9, plan, legs, steps, leg: -1, i: 0, pos: 0, sim: false, dwell: 0, toKey: state.toKey, rot: null, mode: sensors ? 'starting' : 'off',
-    view: 'map', follower: null, arrow: 0, soonFor: -1, started: performance.now(), everStepped: false, transfer: null, kiosk: preview, fm: undefined, offReason: preview ? 'preview' : 'none' });
+    view: 'map', follower: null, arrow: 0, soonFor: -1, started: performance.now(), everStepped: false, transfer: null, kiosk: preview, fm: undefined, over: null, learnedMsg: '', anchor: state.fromManual ? { leg: 0, s: 0 } : null, offReason: preview ? 'preview' : 'none' });
   $('#nav').classList.remove('tracking'); hideMotionCard();
   setViewUI('map');
   go('nav');
@@ -1130,20 +1136,63 @@ function priorFor(map) {
 // Your step length: learned each time you tap "I'm here" before the app thought you had arrived (or after), kept on
 // this phone; until then the pace setting. A 30-day-old value still counts: step length barely changes.
 const myStride = () => { const s = store.get('dalil.stride', null); return s && s.pace === settings.pace ? s.v : STRIDE[settings.pace]; };
-function learnStride(walkedEst, real) {
-  const f = nav.follower; if (!f || nav.mode !== 'track' || walkedEst < 10 || real < 10) return null;
-  const v = Math.max(0.45, Math.min(0.95, f.stride * real / walkedEst));
-  store.set('dalil.stride', { v: Math.round(v * 1000) / 1000, pace: settings.pace, t: Date.now() });
-  return v;
+/* ---------- Learning from what you tell it (learn.js; founder, 30 Nov 2026: "when I say I'm here but the app is
+   showing more steps it fixes itself") ----------
+   "I'm here" before the end, "Not there yet" after the app said you arrived, and a DALIL sign scanned on the way each
+   teach your step length and, for "I'm here", where you really stop at that place. Routes are planned with both. */
+const learned = () => store.get('dalil.learn', { places: {}, log: [] });
+function saveStride(v) {
+  const old = store.get('dalil.stride', null), n = old && old.pace === settings.pace ? (old.n || 1) : 0;
+  store.set('dalil.stride', { v, pace: settings.pace, n: n + 1, t: Date.now() });
+  setStepLength(v); memo.clear();                      // "(about N steps)" and routes use it from now on
+  if (nav.follower) nav.follower.stride = v;
 }
-// "I'm here": you reached the destination before the app counted all the way. Finish, and learn your step length.
+const strideN = () => { const o = store.get('dalil.stride', null); return o && o.pace === settings.pace ? (o.n || 1) : 0; };
+// Learn from "I'm here": counted = how far the app had counted you along the last leg; the leg ends cut0 short of the pin.
+function learnFromArrival(counted) {
+  const f = nav.follower, d = resolve(nav.toKey), leg = nav.legs[nav.legs.length - 1];
+  if (!f || nav.mode !== 'track' || nav.sim || !d || d.p.virtual || !leg) return null;
+  const L = learned(), cut0 = cutFor(L, d.m, d.p.id);
+  const r = learnArrival({ L: leg.L + cut0, counted, stride0: f.stride, cut0, strideN: strideN() });
+  if (!r) return null;
+  saveStride(r.stride);
+  rememberCut(L, d.m, d.p.id, r.cut);
+  logEvent(L, { kind: nav.over ? 'late' : 'early', place: d.p.id, b: d.m.building.id, f: d.m.floor.id, route: Math.round(leg.L + cut0), counted: Math.round(counted), stride: r.stride, cut: r.cut });
+  store.set('dalil.learn', L);
+  analytics.add('learn', { kind: nav.over ? 'late' : 'early', d: Math.round(leg.L + cut0 - counted) });
+  return { ...r, place: d.p };
+}
+// "I'm here": you reached the destination before the app counted all the way (or after it said you had arrived).
 function imHere() {
   if (!nav.active) return;
-  const total = nav.legs.reduce((a, l) => a + l.L, 0), remain = nav.remain ?? 0, lastLeg = nav.legs[nav.legs.length - 1];
-  const walkedOnLast = Math.max(0, lastLeg.L - remain);
-  const v = learnStride(walkedOnLast, lastLeg.L);
-  if (v) announce(t('strideLearned', Math.round(v * 100)));
+  const lastLeg = nav.legs[nav.legs.length - 1];
+  const counted = nav.over ? lastLeg.L + Math.max(0, tracker.steps - nav.over.steps0) * (nav.follower?.stride || myStride())
+    : Math.max(0, lastLeg.L - (nav.remain ?? 0));
+  const r = learnFromArrival(counted);
+  nav.over = null; $('#btnImHere').hidden = true;
+  if (r) { const msg = r.cut >= 0.5 ? t('learnedBoth', Math.round(r.stride * 100), pname(r.place), Math.round(r.cut)) : t('strideLearned', Math.round(r.stride * 100)); nav.learnedMsg = msg; announce(msg); }
   goStep(nav.steps.length - 1, { focus: true });
+}
+// "Not there yet" on the arrival screen: the app said you arrived too soon. Keep counting until you tap "I'm here".
+function notThereYet() {
+  if (!nav.active) return;
+  $('#arrived').hidden = true;
+  nav.over = { steps0: tracker.steps };
+  const b = $('#btnImHere'); b.hidden = false; b.focus();
+  const msg = t('notYetSay', pname(resolve(nav.toKey)?.p)); speak(msg); announce(msg, true);
+}
+// A DALIL sign on the way: a known spot. The walk since the last known spot teaches your step length, for this trip too.
+function learnFromSign(li, trueS) {
+  const a = nav.anchor, f = nav.follower;
+  if (a && f && nav.mode === 'track' && !nav.sim && a.leg === li) {
+    const v = learnSegment({ real: trueS - a.s, counted: nav.pos - a.s, stride0: f.stride });
+    if (v) { saveStride(v); const L = learned(); logEvent(L, { kind: 'sign', real: Math.round(trueS - a.s), counted: Math.round(nav.pos - a.s), stride: v }); store.set('dalil.learn', L); }
+  }
+  nav.anchor = { leg: li, s: trueS };
+}
+function forgetLearned() {
+  store.set('dalil.learn', { places: {}, log: [] }); store.set('dalil.stride', null);
+  setStepLength(STRIDE[settings.pace]); memo.clear(); renderSettings(); toast(t('learnForgot')); announce(t('learnForgot'));
 }
 function saveCalibration() {
   const f = nav.follower, leg = nav.legs[nav.leg]; if (!f || !leg || f.samples < 6 || f.beta == null) return;
@@ -1599,6 +1648,7 @@ function navTag(link) {
     const L = nav.legs[k]; if (!L || L.map !== m) continue;
     const pr = projectOnPath(L.route.path, L.cum, p.x, p.y);
     if (pr.d >= 2.5) continue;
+    if (k === li) learnFromSign(li, pr.s);
     nav.pos = pr.s; nav.var = 1; if (k === li) nav.follower?.anchor(pr.s);
     const i = stepAt(k, pr.s), s = nav.steps[i];
     goStep(s.kind === 'node' && s.node === p.id ? Math.min(nav.steps.length - 1, i + 1) : i, { keepPos: true });
@@ -1648,6 +1698,8 @@ function showArrival() {
   $('#arrivedStats').textContent = `${fmtM(nav.plan.distance_m)} · ${fmtMin(secsFor(nav.plan))}`;
   $('#btnArrivedSave').textContent = isFav(nav.toKey) ? t('saved') : t('savePlace');
   $('#arrived').hidden = false; hideMotionCard(); $('#floorCard').hidden = true;
+  $('#btnArrivedNotYet').hidden = !(nav.mode === 'track' && !nav.sim && nav.follower);
+  $('#arrivedLearned').textContent = nav.learnedMsg || ''; $('#arrivedLearned').hidden = !nav.learnedMsg; nav.learnedMsg = '';
   // Arrived at a prayer room: the Qibla direction (from the building's position; the phone's compass turns the arrow).
   const dm = resolve(nav.toKey)?.m, geo = dm?.geo; nav.qibla = null;
   if (to && ['prayer', 'wudu'].includes(to.category) && geo?.origin) { nav.qibla = qiblaBearing(geo.origin[1], geo.origin[0]); $('#qiblaText').textContent = t('qiblaText', Math.round(nav.qibla)); }
@@ -2501,6 +2553,8 @@ function bind() {
   $('#btnStart').onclick = () => { if (outsideNow() && !state.kiosk) { openOutsideStart(); return; } if (needWhereNow()) autoFrom(); startNav({ preview: !!state.kiosk }); };
   $('#btnNotHere').onclick = () => openWhereNow('nav');
   $('#btnImHere').onclick = imHere;
+  $('#btnArrivedNotYet').onclick = notThereYet;
+  $('#btnForgetLearned').onclick = forgetLearned;
   $('#btnAskYes').onclick = () => { $('#arriveAsk').hidden = true; imHere(); };
   $('#btnAskNo').onclick = () => { $('#arriveAsk').hidden = true; nav.askNo = nav.pos; };
   $('#whereNowList').addEventListener('click', e => { const b = e.target.closest('[data-here]'); if (b) whereNowPick(b.dataset.here); });
@@ -2536,7 +2590,7 @@ function bind() {
   $$('input[name="lang"]').forEach(r => r.addEventListener('change', () => setLang(r.value)));
   $$('input[name="theme"]').forEach(r => r.addEventListener('change', () => { settings.theme = r.value; saveSettings(); applyDisplay(); }));
   $$('input[name="textSize"]').forEach(r => r.addEventListener('change', () => { settings.textSize = r.value; saveSettings(); rerenderAll(); }));
-  $$('input[name="pace"]').forEach(r => r.addEventListener('change', () => { settings.pace = r.value; saveSettings(); if (nav.follower) nav.follower.stride = STRIDE[r.value]; renderAll(); }));
+  $$('input[name="pace"]').forEach(r => r.addEventListener('change', () => { settings.pace = r.value; saveSettings(); setStepLength(myStride()); memo.clear(); if (nav.follower) nav.follower.stride = myStride(); renderAll(); }));
   window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (settings.theme === 'system') applyDisplay(); });
   const toggle = (id, key, after) => $(id).addEventListener('change', e => { settings[key] = e.target.checked; saveSettings(); after?.(); });
   toggle('#setVoice', 'voice', () => { if (!settings.voice) try { speechSynthesis.cancel(); } catch { } });
@@ -2629,7 +2683,7 @@ async function boot() {
   return true;
 }
 async function init() {
-  applyDisplay(); fillIcons();
+  applyDisplay(); fillIcons(); setStepLength(myStride());   // "(about N steps)" with your own step length
   homeMap = new MapView($('#homeMap'), { points: 'none', label: pname });
   routeMap = new MapView($('#routeMap'), { label: pname, points: 'key', iconFor: c => svgIco(CAT_ICONS[c] || CAT_ICONS.room) });
   mainMap = new MapView($('#mainMap'), { interactive: true, label: pname, pickKey: keyOf, onTap: p => onMapTap(p), onCam: c => $('#mainMap').classList.toggle('show-labels', c.k * BASE >= 16) });

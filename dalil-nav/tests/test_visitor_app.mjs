@@ -9,7 +9,8 @@
 // directions move with the person, so every walk here is simulated through the phone's sensors
 // (DeviceOrientation/DeviceMotion), including floor changes by stairs and by lift. The camera is Chromium's
 // fake camera (and a generated video of a DALIL sign's QR code); map providers are stubbed to test failover.
-import { plainStep, Router } from '../app/router.js';
+import { plainStep, Router, setStepLength } from '../app/router.js';
+setStepLength(0.68);   // the app counts "(about N steps)" with your step length: the normal pace's 0.68 m until it has learned yours
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -827,6 +828,7 @@ test('find me: GPS put the start 9 m off; walking (GPS drifting around you as it
   const from = await page.evaluate(() => window.DALIL_APP.state.fromId);
   await page.click('#btnStart'); await pageIs(page, 'nav');
   await wakeSensors(page, 'geo');
+  await ctx.setGeolocation(null).catch(() => {});   // the test feeds its own drifting GPS below; no stray fixes from the browser
   // You are really 9 m further along than the GPS start: walk the route from there. GPS (±14 m) comes every few
   // steps, wandering around where you really are.
   const res = await page.evaluate(async () => {
@@ -874,11 +876,50 @@ test('"I am here": arriving before the app counted it all finishes the route and
   await page.waitForSelector('#arrived:not([hidden])');
   const learned = await page.evaluate(() => JSON.parse(localStorage.getItem('dalil.stride')));
   assert.ok(learned && learned.v > before, `a longer step learned: ${before} → ${learned?.v}`);
+  // ...and where you really stop at this place; the arrival screen says what it learned
+  const place = await page.evaluate(() => JSON.parse(localStorage.getItem('dalil.learn')).places['sample-hospital|ground|P007']);
+  assert.ok(place && place.cut > 0.5, `routes to the Prayer Room end sooner: ${JSON.stringify(place)}`);
+  assert.match(await page.textContent('#arrivedLearned'), /Got it\. Your step is about \d+ cm, and routes to Prayer Room now end \d+ m sooner/);
   await page.click('#btnArrivedDone');
+  // The next route to the same place is shorter by what was learned, and counts steps with your step length
+  const again = await page.evaluate(() => { const A = window.DALIL_APP, m = A.state.map, P = id => m.points.find(p => p.id === id); return A.routeFor(m, P('P001'), P('P007')); });
+  const plain = PLANNED('walk', 'P001>P007');
+  assert.ok(again.distance_m <= plain.distance_m - place.cut + 0.6, `route ends sooner: ${plain.distance_m} → ${again.distance_m} m`);
+  const n = again.steps.map(x => x.en).join(' ').match(/walk (\d+) m \(about (\d+) steps\)/);
+  assert.ok(Math.abs(+n[2] - +n[1] / learned.v) <= 1, `step counts use the learned step: ${n[0]} at ${learned.v} m`);
   // The next route starts with the learned step
   await search(page, 'Clinic 1'); await page.click('#results button[data-pick]'); await pageIs(page, 'route');
   await page.click('#btnStart'); await page.waitForSelector('#nav:not([hidden])'); await wakeSensors(page);
   assert.equal(await page.evaluate(() => window.DALIL_APP.nav.follower.stride), learned.v);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('"Not there yet": the app said you arrived too soon; you walk on, tap "I am here", and it learns a shorter step', async () => {
+  const { ctx, page, errors } = await open('', { permissions: SENSORS });
+  await search(page, 'prayer'); await page.click('#results button[data-pick]'); await pageIs(page, 'route');
+  await page.click('#btnStart'); await page.waitForSelector('#nav:not([hidden])');
+  await wakeSensors(page);
+  await walk(page, { seconds: 90 });                       // walks to the end: the app says "You have arrived"
+  await page.waitForSelector('#arrived:not([hidden])');
+  const before = await page.evaluate(() => window.DALIL_APP.nav.follower.stride);
+  await page.click('#btnArrivedNotYet');
+  assert.ok(await page.isHidden('#arrived'));
+  assert.match(await page.evaluate(() => window.DALIL_APP.spoken.at(-1)), /Keep walking to Prayer Room/);
+  // 8 more steps (simulated) before you are really there
+  await page.evaluate(() => { const tr = window.DALIL_APP.tracker; let t = (window.__simT ||= performance.now()); const s0 = tr.steps; for (let k = 0; tr.steps - s0 < 8 && k < 2000; k++, t += 20) tr.motion({ accelerationIncludingGravity: { x: 0, y: 9.81 + 2.6 * Math.sin(2 * Math.PI * 1.8 * t / 1000), z: 0.3 } }, t); window.__simT = t; });
+  await page.click('#btnImHere');
+  await page.waitForSelector('#arrived:not([hidden])');
+  const learned = await page.evaluate(() => JSON.parse(localStorage.getItem('dalil.stride')));
+  assert.ok(learned.v < before, `a shorter step learned: ${before} → ${learned.v}`);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dalil.learn')).log[0].kind), 'late');
+  // Settings shows it, and it can be forgotten
+  await page.click('#btnArrivedDone');
+  await page.evaluate(() => window.DALIL_APP.go('settings'));
+  assert.match(await page.textContent('#learnInfo'), /Your step: about \d+ cm/);
+  await page.click('#btnForgetLearned');
+  assert.match(await page.textContent('#learnInfo'), /Nothing yet/);
+  assert.equal(await page.evaluate(() => localStorage.getItem('dalil.stride')), 'null');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

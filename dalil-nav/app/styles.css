@@ -1032,3 +1032,7 @@ html.contrast .ios-motion { background: #000; color: #FFE600; border: 2px solid 
 .lay-body fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: .375rem; min-width: 0; }
 .lay-body legend { padding: 0; margin-bottom: .375rem; font-size: .9375rem; font-weight: 650; color: var(--ink-3); }
 .lay-body { padding: 0; }
+
+/* Learning from feedback (learn.js) */
+.arrived-learned { margin: .25rem 0 .5rem; padding: .625rem .875rem; border-radius: var(--r, 12px); background: color-mix(in srgb, var(--guide, #1A73E8) 10%, transparent); color: var(--ink); font-size: .9375rem; }
+.learn-row { display: grid; gap: .375rem; margin-top: .75rem; }
