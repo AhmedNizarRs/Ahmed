@@ -9,6 +9,8 @@ A method for making short cartoons entirely in code, distilled from [JohnHeibel/
 
 **How it works:** every frame is a pure function of time `t`. `studio.html` loads p5.js + p5.brush and your scene files; each shot paints the whole 1920×1080 frame with watercolour fills and boiling ink lines. `render.mjs` drives headless Chrome to render contact sheets for review, or every frame in parallel, and ffmpeg encodes the MP4 (with audio if given).
 
+> **Vertical (9:16) for Instagram/TikTok/Shorts?** Follow `../video-director/references/instagram-reels.md`: text and cards only inside x 70–910, y 250–1340 (the right rail, caption and top bar cover the rest), card rows ≤ 780 × 260 px, and check stills with `../video-director/scripts/reels_safe_zone.py`.
+
 ## Workflow
 
 ### 0. Scaffold

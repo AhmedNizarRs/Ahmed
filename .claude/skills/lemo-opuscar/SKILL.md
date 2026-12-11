@@ -22,3 +22,5 @@ What changes in skill mode:
 | Demo source | not downloaded. `sh "<skill base directory>/scripts/setup.sh" demo <slug>`, only after your `TREATMENT.md` is written, to read its techniques; it is not meant to be rendered. An Edit & Documentary style is the exception: fetch it before the treatment to use the material tools its `STYLE.md` names in `demo/tools/` (`$LIB/AGENTS.md`, "Treatment first") |
 
 Deliver what `$LIB/DIRECTOR.md` §11 lists, in the project folder, and tell the user where it is.
+
+> **Vertical (9:16) for Instagram/TikTok/Shorts?** Follow `../video-director/references/instagram-reels.md`: text and cards only inside x 70–910, y 250–1340 (the right rail, caption and top bar cover the rest), card rows ≤ 780 × 260 px, and check stills with `../video-director/scripts/reels_safe_zone.py`.

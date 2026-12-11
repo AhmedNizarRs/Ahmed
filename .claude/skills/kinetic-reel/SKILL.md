@@ -14,6 +14,8 @@ portfolio reel: Microsoft → UW–Madison Surgery → Enterprise RAG → trace 
 Chrome to render contact sheets, strips and stills for review, or every frame in parallel, and ffmpeg encodes the MP4.
 `music/score.mjs` synthesizes the score in Node from the same `cues.js`, so every hit lands on its frame.
 
+> **Vertical (9:16) for Instagram/TikTok/Shorts?** Follow `../video-director/references/instagram-reels.md`: text and cards only inside x 70–910, y 250–1340 (the right rail, caption and top bar cover the rest), card rows ≤ 780 × 260 px, and check stills with `../video-director/scripts/reels_safe_zone.py`.
+
 ## Workflow
 
 ### 0. Scaffold

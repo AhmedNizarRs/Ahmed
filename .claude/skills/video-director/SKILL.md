@@ -231,7 +231,7 @@ A film at one even speed has failed.
 **8. Legible on a phone.**
 - Measure rendered pixels, after every scale, zoom and foreshortening, not the font size in the code.
 - Keep the subject at least ⅓ of frame height at key moments.
-- Keep text out of the safe-area margins and away from the platform UI.
+- Keep text out of the safe-area margins and away from the platform UI. For any 9:16 social video, follow `references/instagram-reels.md` (safe area x 70–910, y 250–1340; card rows ≤ 780 × 260 px) and run `scripts/reels_safe_zone.py` on a still of every key beat.
 
 *Check:* a sheet downscaled to 360 px wide is still readable; `references/craft.md` has the size floors.
 

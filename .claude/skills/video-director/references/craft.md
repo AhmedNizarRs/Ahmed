@@ -144,7 +144,7 @@ Rules for using them:
 - **Safe areas:**
   - **16:9:** ≥ 96 px margins.
   - **9:16:**
-    - keep essentials inside x 60–1020 and y 250–1500, with nothing important in the bottom ~20% (platform UI);
+    - Instagram/TikTok/Shorts: keep text and cards inside **x 70–910, y 250–1340** (right rail, caption and top bar cover the rest); full rules and the checker in `references/instagram-reels.md`;
     - decide the centre-square safe zone at storyboard time if the same timeline must also render 1:1.
 - **Every pause is a poster.** Each hold should be a designed composition, and so should the final frame.
 - **Depth:** separate foreground, mid and background. The hero gets a light, and the background is never a dead flat fill.
